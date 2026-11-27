@@ -1,6 +1,6 @@
 import type { ToolCallEvent } from '@earendil-works/pi-coding-agent';
 
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 
 export const handoverSendTarget = (event: ToolCallEvent): string | undefined => {
   if (event.toolName !== 'handover' || !isRecord(event.input)) {
