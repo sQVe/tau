@@ -6,7 +6,7 @@ import { errorMessage } from '../../errors.js';
 import { readOriginRepository } from '../../github/repositoryTarget.js';
 import type { OriginRepository } from '../../github/repositoryTarget.js';
 import { configRepositoryKey } from '../../github/repositoryTargetDecisions.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 
 export interface TrackerRoute {
   team: string;

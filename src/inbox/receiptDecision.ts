@@ -1,5 +1,5 @@
 import { isSenderTerminal, parseSenderLine, senderLine } from '../handoverSender.js';
-import { isRecord } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
 import { isSessionId, isUuid } from './protocol.js';
 import type { SavableMessageBody } from './protocol.js';
 

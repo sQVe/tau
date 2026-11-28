@@ -7,7 +7,7 @@ import { Value } from 'typebox/value';
 
 import { errorMessage, hasErrorCode, isMissingFile } from '../errors.ts';
 import { newerFormatNotice, parseVersionedRecord, publishTextSync } from '../record.ts';
-import { describeSchemaProblem, isRecord, stringEnum } from '../schema.ts';
+import { describeSchemaProblem, isRecord, stringEnum } from '../schema/schema.ts';
 import { ensureTauDirectory, rejectLinkedFile } from '../tauDirectory.ts';
 import { assertWriteWithinTestRoot } from './writeGuard.ts';
 

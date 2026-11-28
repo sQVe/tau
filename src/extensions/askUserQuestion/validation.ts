@@ -1,4 +1,4 @@
-import type { AskKind } from '../../schema.ts';
+import type { AskKind } from '../../schema/schema.ts';
 
 export interface QuestionInput {
   question: string;

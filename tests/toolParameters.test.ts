@@ -14,7 +14,7 @@ import {
   schemaMapKeywords,
   schemaUnassertedKeywords,
   schemaValueKeywords,
-} from '../src/schema.js';
+} from '../src/schema/schema.js';
 import tauRegistration from '../src/tau/tau.js';
 import { fakeExtensionApi } from './extensionApi.js';
 

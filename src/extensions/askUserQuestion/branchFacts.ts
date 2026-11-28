@@ -1,6 +1,6 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { askResultOf } from '../../sessionMessage/askResult.js';
 import { entryMessage } from '../../sessionMessage/sessionMessage.js';
 import type { BranchFact } from './typedAnswerGuard.js';

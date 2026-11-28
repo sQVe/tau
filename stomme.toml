@@ -576,8 +576,8 @@ public = ["src/role/roleGuidelines.ts", "src/role/roleTools.ts"]
 imports = ["schema"]
 
 [modules.schema]
-entry = "src/schema.ts"
-public = []
+entry = "src/schema/schema.ts"
+public = ["src/schema/strictToolRegistration.ts"]
 imports = []
 
 [modules.sessionLock]

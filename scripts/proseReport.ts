@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { errorCode, isMissingFile } from '../src/errors.ts';
 import { copyKey, scanTranscriptLines } from '../src/improvement/transcript.ts';
 import type { Entry } from '../src/improvement/transcript.ts';
-import { isRecord } from '../src/schema.ts';
+import { isRecord } from '../src/schema/schema.ts';
 import { formatProseSummary, summarizeProse } from './proseReport/proseReportSummary.ts';
 import type { ProseReply, ProseSkipped, ProseText } from './proseReport/proseReportSummary.ts';
 import { readInTurn } from './readInTurn.ts';

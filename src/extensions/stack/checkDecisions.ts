@@ -1,7 +1,7 @@
 import type { Repository } from '../../github/github.js';
 import { fromHeadRepository } from '../../github/repositoryTargetDecisions.js';
 import type { ListedHead } from '../../github/repositoryTargetDecisions.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { describeFailures, failedExit, malformedOutput, readFailed, readOk } from './readResult.js';
 import type { CommandOutput, Read } from './readResult.js';
 

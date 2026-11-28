@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { failureWithRelease, hasErrorCode, isMissingFile } from '../errors.js';
 import { groupState, processState } from '../process/process.js';
-import { isRecord } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
 import {
   hasAdoptToken,
   holderIsGone,

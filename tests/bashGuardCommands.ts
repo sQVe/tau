@@ -4,7 +4,7 @@ import {
   unreadableReason,
   unverifiableReason,
 } from '../src/extensions/bashGuard/detachedOutputDecision.js';
-import { isRecord, text } from '../src/schema.js';
+import { isRecord, text } from '../src/schema/schema.js';
 import { quoteShellArgument } from '../src/shell/shell.js';
 
 export const nohupClose =

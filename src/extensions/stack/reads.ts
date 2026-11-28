@@ -11,7 +11,7 @@ import {
 } from '../../github/github.js';
 import type { Repository } from '../../github/github.js';
 import { formatRepository } from '../../github/repositoryTargetDecisions.js';
-import { describeSchemaProblem } from '../../schema.js';
+import { describeSchemaProblem } from '../../schema/schema.js';
 import type { PullView } from './chainDecisions.js';
 import { readStacksResponse } from './checkDecisions.js';
 import type { BasedPull, HeadPull, StackedPullRequests, StackViewRead } from './checkDecisions.js';

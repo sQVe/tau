@@ -5,8 +5,8 @@ import { CONFIG_DIR_NAME, getAgentDir } from '@earendil-works/pi-coding-agent';
 import type { ExtensionUIContext, ExtensionToolContext } from '@earendil-works/pi-coding-agent';
 
 import { isMissingFile } from '../errors.ts';
-import { findUnknownKeys, isRecord, reportedId, unreportedKeys } from '../schema.ts';
-import type { KnownKeys } from '../schema.ts';
+import { findUnknownKeys, isRecord, reportedId, unreportedKeys } from '../schema/schema.ts';
+import type { KnownKeys } from '../schema/schema.ts';
 
 export type ConfigWarnings = Pick<ExtensionUIContext, 'notify'>;
 

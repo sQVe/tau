@@ -1,7 +1,7 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 
 import { readInboxReceipt } from '../../inbox/receiptDecision.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { entryMessage } from '../../sessionMessage/sessionMessage.js';
 
 interface InboxMessage {

@@ -9,7 +9,7 @@ import { errorMessage, isMissingFile } from '../../../errors.js';
 import { senderTerminalPattern } from '../../../handoverSender.js';
 import { isUuid, sessionIdSchema, uuidSchema } from '../../../inbox/inbox.js';
 import { readVersionedRecord, writeRecord } from '../../../record.js';
-import { describeSchemaProblem } from '../../../schema.js';
+import { describeSchemaProblem } from '../../../schema/schema.js';
 import { ensureTauDirectory, rejectLinkedFile, rejectTauSymlinks } from '../../../tauDirectory.js';
 
 export type QuestionRead =

@@ -20,7 +20,7 @@ import { parseArgs } from 'node:util';
 
 import { errorMessage } from '../src/errors.ts';
 import { stopGroup } from '../src/process/process.ts';
-import { isRecord } from '../src/schema.ts';
+import { isRecord } from '../src/schema/schema.ts';
 import {
   dialogResponse,
   localPackageSources,

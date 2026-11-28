@@ -1,5 +1,5 @@
-import { anyKey, isRecord } from '../schema.js';
-import type { KnownKeys } from '../schema.js';
+import { anyKey, isRecord } from '../schema/schema.js';
+import type { KnownKeys } from '../schema/schema.js';
 import type { ConfigLocation, ConfigWarnings } from './config.js';
 import { warnUnknownKeys } from './config.js';
 import { findRepositoryFile, readArgv, sectionOf } from './repositoryCommand.js';

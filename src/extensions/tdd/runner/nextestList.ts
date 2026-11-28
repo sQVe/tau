@@ -1,4 +1,4 @@
-import { isRecord } from '../../../schema.js';
+import { isRecord } from '../../../schema/schema.js';
 import { textField } from './cargoMetadata.js';
 
 export interface NextestBinary {

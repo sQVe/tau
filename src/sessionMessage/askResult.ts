@@ -1,5 +1,5 @@
-import { isRecord, text } from '../schema.ts';
-import type { AskKind } from '../schema.ts';
+import { isRecord, text } from '../schema/schema.ts';
+import type { AskKind } from '../schema/schema.ts';
 
 export interface AskAnswer {
   question: string | undefined;

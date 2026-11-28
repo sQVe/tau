@@ -15,7 +15,7 @@ import {
   savedVersion,
   writeRecord,
 } from '../../record.js';
-import { describeSchemaProblem } from '../../schema.js';
+import { describeSchemaProblem } from '../../schema/schema.js';
 
 export interface PullRequestRecord {
   repository: Repository;

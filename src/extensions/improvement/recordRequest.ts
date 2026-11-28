@@ -4,7 +4,7 @@ import type { Static } from 'typebox';
 import { Type } from 'typebox';
 
 import type { ClassLevel, ProposedClass } from '../../improvement/correctDecision.js';
-import { stringEnum } from '../../schema.js';
+import { stringEnum } from '../../schema/schema.js';
 
 type RecordKind = 'correction' | 'review' | 'backlog' | 'decision' | 'pass' | 'class';
 

@@ -1,4 +1,4 @@
-import { isRecord } from '../src/schema.ts';
+import { isRecord } from '../src/schema/schema.ts';
 
 export interface GitFacts {
   commits: { subject: string; files: string[] }[];

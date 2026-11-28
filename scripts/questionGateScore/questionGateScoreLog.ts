@@ -5,7 +5,7 @@ import type {
   JudgeQuestion,
   PastOutcome,
 } from '../../src/questionGate/questionGate.ts';
-import { isRecord, text } from '../../src/schema.ts';
+import { isRecord, text } from '../../src/schema/schema.ts';
 import { assistantCalls } from '../../src/sessionMessage/sessionMessage.ts';
 
 export interface SessionLog {

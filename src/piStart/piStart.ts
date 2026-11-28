@@ -14,7 +14,7 @@ import {
 import type { CommandRuntime } from '../command.js';
 import { isMissingFile } from '../errors.js';
 import { isGitRepository } from '../git.js';
-import { isRecord } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
 import { piArguments } from './piArguments.js';
 import type { ReadForegroundArgv } from './startedModel/startedModelReadback.js';
 import { readStartedTerminalModel, replyText } from './startedTab.js';

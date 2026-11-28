@@ -7,7 +7,7 @@ import type { Static } from 'typebox';
 import { errorMessage, isMissingFile } from '../errors.js';
 import { parseVersionedRecord, writeFencedRecord, writeRecord } from '../record.js';
 import type { RecordFence } from '../record.js';
-import { isRecord } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
 import { isUuid, requestByteLimit, uuidSchema, withSavableBody } from './protocol.js';
 
 export type InboxRecord = Static<typeof recordSchema>;

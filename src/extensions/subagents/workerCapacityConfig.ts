@@ -1,7 +1,7 @@
 import { readUserOnlyKey, warnUnknownKeys } from '../../config/config.js';
 import type { ConfigLocation, ConfigWarnings } from '../../config/config.js';
-import { isRecord } from '../../schema.js';
-import type { KnownKeys } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
+import type { KnownKeys } from '../../schema/schema.js';
 
 export const defaultWorkerCapacity = 12;
 const maximumWorkerCapacity = 256;

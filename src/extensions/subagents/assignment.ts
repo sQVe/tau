@@ -18,7 +18,7 @@ import { Value } from 'typebox/value';
 
 import { isMissingFile } from '../../errors.js';
 import { readVersionedRecord, writeRecord } from '../../record.js';
-import { describeSchemaProblem, isRecord } from '../../schema.js';
+import { describeSchemaProblem, isRecord } from '../../schema/schema.js';
 import {
   loadoutSchema,
   routingSchema,

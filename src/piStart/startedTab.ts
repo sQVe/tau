@@ -1,6 +1,6 @@
 import { parseJsonObject } from '../command.js';
 import { errorMessage } from '../errors.js';
-import { text } from '../schema.js';
+import { text } from '../schema/schema.js';
 import { readStartedModel } from './startedModel/startedModelReadback.js';
 import type { ReadForegroundArgv } from './startedModel/startedModelReadback.js';
 

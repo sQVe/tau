@@ -1,7 +1,7 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 
 import { answeredQuestionId } from '../../inbox/receiptDecision.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { entryMessage } from '../../sessionMessage/sessionMessage.js';
 import type { Assignment } from './assignment.js';
 import { taskPromptHeader } from './workerMessage.js';

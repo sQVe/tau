@@ -11,7 +11,7 @@ import {
   readOptionalText,
   writeRecord,
 } from '../record.ts';
-import { stringEnum } from '../schema.ts';
+import { stringEnum } from '../schema/schema.ts';
 import { transcriptStateSchema } from './transcript.ts';
 import { assertWriteWithinTestRoot } from './writeGuard.ts';
 

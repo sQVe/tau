@@ -6,7 +6,7 @@ import { Value } from 'typebox/value';
 
 import { errorMessage, isMissingFile } from '../errors.js';
 import { parseVersionedRecord, readOptionalText, writeRecord } from '../record.js';
-import { isRecord } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
 import {
   itemRecordSchema,
   itemRecordVersion,

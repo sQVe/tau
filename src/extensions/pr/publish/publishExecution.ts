@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import type { CommandRuntime } from '../../../command.js';
 import { runCommand } from '../../../command.js';
 import { label } from '../../../github/github.js';
-import { isRecord } from '../../../schema.js';
+import { isRecord } from '../../../schema/schema.js';
 import type { PublicationKind } from './publishKind.js';
 import type { FileArgument } from './publishPlan.js';
 

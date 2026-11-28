@@ -1,4 +1,4 @@
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 
 interface OpenAskFact {
   askId: string;
