@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 
-import { decidePermissionRepair, isPermissionDenied } from './folderPermissionDecision.js';
+import {
+  decidePermissionRepair,
+  isPermissionDenied,
+  mountPointInside,
+  parseMountPoints,
+} from './folderPermissionDecision.js';
 import type { PermissionDecision, PermissionEntryFacts } from './folderPermissionDecision.js';
 
 const processOwnerId = 1000;
@@ -65,4 +70,53 @@ const permissionCodes: { code: string | undefined; denied: boolean }[] = [
 
 it.each(permissionCodes)('treats $code as a permission denial: $denied', ({ code, denied }) => {
   expect(isPermissionDenied(code)).toBe(denied);
+});
+
+it('decodes every mount point escape', () => {
+  const line = String.raw`1 0 8:1 / /a\040b\011c\012d\134e rw - ext4 /dev/sda1 rw`;
+
+  expect(parseMountPoints(line)).toEqual(['/a b\tc\nd\\e']);
+});
+
+const mountCases: {
+  name: string;
+  mountinfo: string;
+  folder: string;
+  mount: string | undefined;
+}[] = [
+  { name: 'an empty mount list', mountinfo: '', folder: '/a/b', mount: undefined },
+  {
+    name: 'the folder itself',
+    mountinfo: '1 0 8:1 / /a/b rw - ext4 /dev/sda1 rw',
+    folder: '/a/b',
+    mount: '/a/b',
+  },
+  {
+    name: 'a nested mount',
+    mountinfo: '1 0 8:1 / /a/b/c rw - ext4 /dev/sda1 rw',
+    folder: '/a/b',
+    mount: '/a/b/c',
+  },
+  {
+    name: 'a sibling with a shared prefix',
+    mountinfo: '1 0 8:1 / /a/b2 rw - ext4 /dev/sda1 rw',
+    folder: '/a/b',
+    mount: undefined,
+  },
+  {
+    name: 'the filesystem root',
+    mountinfo: '1 0 8:1 / / rw - ext4 /dev/sda1 rw',
+    folder: '/a/b',
+    mount: undefined,
+  },
+  {
+    name: 'an escaped space',
+    mountinfo: String.raw`1 0 8:1 / /a/b/with\040space rw - ext4 /dev/sda1 rw`,
+    folder: '/a/b',
+    mount: '/a/b/with space',
+  },
+];
+
+it.each(mountCases)('finds $name', ({ mountinfo, folder, mount }) => {
+  expect(mountPointInside(folder, parseMountPoints(mountinfo))).toBe(mount);
 });

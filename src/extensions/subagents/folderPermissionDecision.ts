@@ -41,3 +41,27 @@ export const decidePermissionRepair = (facts: PermissionEntryFacts): PermissionD
 
   return { action: 'repair', mode: (facts.mode & permissionBits) | ownerAccessMask };
 };
+
+const mountEscapes: Readonly<Record<string, string>> = {
+  '\\040': ' ',
+  '\\011': '\t',
+  '\\012': '\n',
+  '\\134': '\\',
+};
+
+const decodeMountPoint = (field: string): string =>
+  field.replaceAll(/\\(?:040|011|012|134)/gu, (escape) => mountEscapes[escape] ?? escape);
+
+// Field 5 of each mountinfo line is the mount point, with spaces and control characters escaped.
+export const parseMountPoints = (mountinfo: string): string[] =>
+  mountinfo.split('\n').flatMap((line) => {
+    const field = line.split(' ')[4];
+
+    return field === undefined || field === '' ? [] : [decodeMountPoint(field)];
+  });
+
+export const mountPointInside = (
+  folder: string,
+  mountPoints: readonly string[],
+): string | undefined =>
+  mountPoints.find((mount) => mount === folder || mount.startsWith(`${folder}/`));

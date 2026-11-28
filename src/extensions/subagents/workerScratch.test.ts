@@ -10,17 +10,20 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import type { Stats } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
+import { quoteShellArgument } from '../../shell/shell.js';
 import {
   createScratchDirectory,
   errorAfterScratchCleanup,
   removeAgentTemporaryFolder,
   removeScratchDirectory,
+  repairPermissions,
   scratchDirectoryFor,
   scratchRootFor,
 } from './workerScratch.js';
@@ -50,6 +53,38 @@ const assignmentId = '3f9a2c1d-0000-4000-8000-000000000000';
 vi.mock(import('node:fs/promises'), { spy: true });
 
 const actualFsPromises = await vi.importActual<typeof fsPromises>('node:fs/promises');
+
+const replaceLstat = (path: string, reply: () => Promise<unknown>): void => {
+  vi.mocked(fsPromises.lstat).mockImplementation(((target: string, ...rest: never[]) =>
+    target === path
+      ? reply()
+      : actualFsPromises.lstat(target, ...rest)) as typeof fsPromises.lstat);
+};
+
+const mountInfoPath = '/proc/self/mountinfo';
+
+const replaceMountinfo = (reply: () => Promise<unknown>): void => {
+  vi.mocked(fsPromises.readFile).mockImplementation(((path: string, ...rest: never[]) =>
+    path === mountInfoPath
+      ? reply()
+      : actualFsPromises.readFile(path, ...rest)) as typeof fsPromises.readFile);
+};
+
+const readOnlyTree = (prefix: string) => {
+  const agentDirectory = temporaryDirectory(onTestFinished, prefix);
+  const folder = join(scratchRootFor(agentDirectory), 'one');
+  const locked = join(folder, 'locked');
+
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(locked, 'keep.txt'), 'keep');
+  chmodSync(locked, 0o555);
+
+  onTestFinished(() => {
+    restorePermissions(folder);
+  });
+
+  return { agentDirectory, folder, locked };
+};
 
 // Chrome appends this suffix to TMPDIR for its singleton socket.
 const chromeSingletonSocketSuffix = '/com.google.Chrome.XXXXXX/SingletonSocket';
@@ -193,12 +228,14 @@ it('removes a symlink inside a read-only directory without changing its target',
   writeFileSync(join(target, 'keep.txt'), 'keep');
   mkdirSync(locked, { recursive: true });
   symlinkSync(target, link);
-  chmodSync(target, 0o555);
-  chmodSync(locked, 0o555);
 
   onTestFinished(() => {
     chmodSync(target, 0o755);
+    restorePermissions(folder);
   });
+
+  chmodSync(target, 0o555);
+  chmodSync(locked, 0o555);
 
   expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
   expect(existsSync(folder)).toBe(false);
@@ -207,9 +244,145 @@ it('removes a symlink inside a read-only directory without changing its target',
   expect(readFileSync(join(target, 'keep.txt'), 'utf8')).toBe('keep');
 });
 
+it('continues when a listed child vanishes during the writable pass', async () => {
+  const agentDirectory = temporaryDirectory(onTestFinished, 'tau-scratch-stale-');
+  const folder = join(scratchRootFor(agentDirectory), 'one');
+  const locked = join(folder, 'locked');
+  const vanishing = join(locked, 'keep.txt');
+
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(vanishing, 'keep');
+  chmodSync(locked, 0o555);
+
+  onTestFinished(() => {
+    restorePermissions(folder);
+  });
+
+  replaceLstat(vanishing, () =>
+    Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })),
+  );
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.lstat).mockRestore();
+  });
+
+  expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(existsSync(folder)).toBe(false);
+});
+
+it('stops after a failing repair and returns one message without a retry', async () => {
+  const agentDirectory = temporaryDirectory(onTestFinished, 'tau-scratch-repair-');
+  const folder = join(scratchRootFor(agentDirectory), 'one');
+  const failing = join(folder, 'failing');
+  const other = join(folder, 'other');
+
+  for (const path of [failing, other]) {
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'keep.txt'), 'keep');
+    chmodSync(path, 0o555);
+  }
+
+  onTestFinished(() => {
+    restorePermissions(folder);
+  });
+
+  const { promise: otherFinished, resolve: finishOther } = Promise.withResolvers<undefined>();
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+
+  vi.mocked(fsPromises.chmod).mockImplementation(((path: string, mode: number) => {
+    if (path === failing) {
+      return Promise.reject(Object.assign(new Error('repair failed'), { code: 'EIO' }));
+    }
+
+    if (path === other) {
+      return otherFinished.then(() => actualFsPromises.chmod(path, mode));
+    }
+
+    return actualFsPromises.chmod(path, mode);
+  }) as typeof fsPromises.chmod);
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.chmod).mockRestore();
+  });
+
+  const removal = removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  await vi.waitFor(() => {
+    const otherVisitStarted = vi
+      .mocked(fsPromises.chmod)
+      .mock.calls.some(([path]) => path === other);
+
+    expect(otherVisitStarted).toBe(true);
+  });
+
+  const settled = await Promise.race([
+    removal.then(() => 'returned'),
+    new Promise<string>((resolve) => {
+      setTimeout(() => {
+        resolve('pending');
+      }, 0);
+    }),
+  ]);
+
+  expect(settled).toBe('pending');
+
+  finishOther(undefined);
+
+  const error = await removal;
+
+  expect(error).toContain('repair failed');
+  expect(error).toContain(`chmod -R u+w ${quoteShellArgument(folder)}`);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(statSync(other).mode & 0o777).toBe(0o755);
+});
+
 it('names the folder and the fix when the retry removal fails', async () => {
   const agentDirectory = temporaryDirectory(onTestFinished, 'tau-scratch-stuck-');
   const folder = join(scratchRootFor(agentDirectory), 'one');
+  const locked = join(folder, 'locked');
+  const keep = join(locked, 'keep.txt');
+
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(keep, 'keep');
+  chmodSync(keep, 0o444);
+  chmodSync(locked, 0o555);
+
+  onTestFinished(() => {
+    restorePermissions(folder);
+  });
+
+  let removals = 0;
+
+  vi.mocked(fsPromises.rm).mockImplementation(((path: string, options) => {
+    removals += 1;
+
+    if (removals === 1) {
+      return actualFsPromises.rm(path, options);
+    }
+
+    return Promise.reject(Object.assign(new Error('still denied'), { code: 'EACCES' }));
+  }) as typeof fsPromises.rm);
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.rm).mockRestore();
+  });
+
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+  const quoted = quoteShellArgument(folder);
+
+  expect(removals).toBe(2);
+
+  expect(error).toBe(
+    `Could not remove temporary folder ${folder}: still denied. Fix its permissions and delete it by hand, for example: chmod -R u+w ${quoted} && rm -rf ${quoted}`,
+  );
+
+  expect(statSync(keep).mode & 0o777).toBe(0o444);
+  expect(existsSync(folder)).toBe(true);
+});
+
+it('quotes an apostrophe in the folder name', async () => {
+  const agentDirectory = temporaryDirectory(onTestFinished, 'tau-scratch-quote-');
+  const folder = join(scratchRootFor(agentDirectory), "one's");
   const locked = join(folder, 'locked');
 
   mkdirSync(locked, { recursive: true });
@@ -236,15 +409,143 @@ it('names the folder and the fix when the retry removal fails', async () => {
     vi.mocked(fsPromises.rm).mockRestore();
   });
 
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', "one's");
+  const quoted = quoteShellArgument(folder);
+
+  expect(quoted).not.toBe(folder);
+  expect(error).toContain(`chmod -R u+w ${quoted} && rm -rf ${quoted}`);
+  expect(error).toContain(String.raw`one'\''s`);
+});
+
+it('removes a read-only tree when no mount point sits inside it', async () => {
+  const { agentDirectory, folder } = readOnlyTree('tau-scratch-mount-');
+
+  replaceMountinfo(() => Promise.resolve('1 0 8:1 / /elsewhere rw - ext4 /dev/sda1 rw\n'));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(existsSync(folder)).toBe(false);
+});
+
+it('refuses a folder that holds a mount point', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
+
+  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${folder} rw - ext4 /dev/sda1 rw\n`));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
   const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
 
-  expect(removals).toBe(2);
-
   expect(error).toBe(
-    `Could not remove temporary folder ${folder}: still denied. Fix its permissions and delete it by hand, for example: chmod -R u+w '${folder}' && rm -rf '${folder}'`,
+    `Could not remove temporary folder ${folder}: it holds the mount point ${folder}. Unmount it before deleting the folder by hand.`,
   );
 
+  expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
+  expect(statSync(locked).mode & 0o777).toBe(0o555);
   expect(existsSync(folder)).toBe(true);
+});
+
+it('reports a mountinfo read error without repairing', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
+
+  replaceMountinfo(() =>
+    Promise.reject(Object.assign(new Error('mountinfo failed'), { code: 'EIO' })),
+  );
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  expect(error).toContain('mountinfo failed');
+  expect(error).toContain(`chmod -R u+w ${quoteShellArgument(folder)}`);
+  expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(statSync(locked).mode & 0o777).toBe(0o555);
+});
+
+it('treats a missing mountinfo as no mount points', async () => {
+  const { agentDirectory, folder } = readOnlyTree('tau-scratch-mount-');
+
+  replaceMountinfo(() => Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(existsSync(folder)).toBe(false);
+});
+
+it('skips every directory when the process owner is unknown', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-owner-');
+  const getuid = vi.spyOn(process, 'getuid').mockReturnValue(undefined as unknown as number);
+
+  onTestFinished(() => {
+    getuid.mockRestore();
+  });
+
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  expect(error).toContain(`Could not remove temporary folder ${folder}`);
+  expect(error).toContain(`chmod -R u+w ${quoteShellArgument(folder)}`);
+  expect(statSync(locked).mode & 0o777).toBe(0o555);
+  expect(existsSync(folder)).toBe(true);
+});
+
+const ownerId = process.getuid?.() ?? 0;
+const rootDevice = 11;
+
+const fakeEntry = (fields: { mode: number; uid: number; dev: number }): Stats =>
+  ({
+    isDirectory: () => true,
+    isSymbolicLink: () => false,
+    isFile: () => false,
+    ...fields,
+  }) as unknown as Stats;
+
+const foreignEntries: { name: string; entry: Stats }[] = [
+  {
+    name: 'a foreign owner',
+    entry: fakeEntry({ mode: 0o40555, uid: ownerId + 1, dev: rootDevice }),
+  },
+  {
+    name: 'another device',
+    entry: fakeEntry({ mode: 0o40555, uid: ownerId, dev: rootDevice + 1 }),
+  },
+];
+
+it.each(foreignEntries)('skips a directory with $name', async ({ entry }) => {
+  const root = temporaryDirectory(onTestFinished, 'tau-scratch-foreign-');
+  const child = join(root, 'locked');
+
+  mkdirSync(child);
+
+  onTestFinished(() => {
+    restorePermissions(root);
+  });
+
+  const readEntry = (path: string): Promise<Stats> => {
+    const entryForPath =
+      path === child ? entry : fakeEntry({ mode: 0o40755, uid: ownerId, dev: rootDevice });
+
+    return Promise.resolve(entryForPath);
+  };
+
+  const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
+
+  await repairPermissions(root, readEntry);
+
+  expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
 });
 
 it('returns another removal error without the writable pass', async () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createHcFake } from '../../../tests/hcFake.js';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
+import { notifyOnce } from '../../config/config.js';
 import type { HcRuntime } from '../../hc/hc.js';
 import type { DeadlineWatchdog } from './deadlineWatchdog.js';
 import type { WorkerDelivery } from './workerDelivery.js';
@@ -140,6 +141,21 @@ it('stops reporting failed removals when a notification clears the run', async (
   } as unknown as WorkerScanContext;
 
   await scanner.scan(clearingContext);
+
+  expect(notifications).toEqual([
+    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
+  ]);
+});
+
+it('reports a failed removal after another source reported the same folder', async () => {
+  const { context, notifications, scanner, scratchRoot } = setup();
+
+  redirectedRoot(scratchRoot, ['assignment-a']);
+
+  notifyOnce(context.ui, '', join(scratchRoot, 'assignment-a'), 'seeded', 'error');
+  notifications.length = 0;
+
+  await scanner.scan(context);
 
   expect(notifications).toEqual([
     ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],

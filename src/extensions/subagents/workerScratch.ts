@@ -1,11 +1,19 @@
 import type { Stats } from 'node:fs';
-import { chmod, lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { errorCode, errorMessage, hasErrorCode, isMissingFile } from '../../errors.js';
-import { decidePermissionRepair, isPermissionDenied } from './folderPermissionDecision.js';
+import { errorCode, errorMessage, hasErrorCode, isMissingFile, toError } from '../../errors.js';
+import { quoteShellArgument } from '../../shell/shell.js';
+import {
+  decidePermissionRepair,
+  isPermissionDenied,
+  mountPointInside,
+  parseMountPoints,
+} from './folderPermissionDecision.js';
 import type { PermissionEntryKind } from './folderPermissionDecision.js';
 import { assignmentShortId } from './workerName.js';
+
+export type ReadPermissionEntry = (path: string) => Promise<Stats>;
 
 const scratchRootName = 'ws';
 
@@ -114,22 +122,44 @@ const entryKind = (entry: Stats): PermissionEntryKind => {
   return 'other';
 };
 
+const readChild = async (
+  path: string,
+  readEntry: ReadPermissionEntry,
+): Promise<Stats | undefined> => {
+  try {
+    return await readEntry(path);
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return undefined;
+    }
+
+    throw error;
+  }
+};
+
 // A directory needs `u+w` for its entries to be deleted and `u+rx` to be listed, so a parent is
 // repaired before its entries are read. Files, links, and other entries are never changed.
-const repairPermissions = async (root: string): Promise<void> => {
-  const rootEntry = await lstat(root);
+export const repairPermissions = async (
+  root: string,
+  readEntry: ReadPermissionEntry,
+): Promise<void> => {
+  const rootEntry = await readChild(root, readEntry);
+
+  if (rootEntry === undefined) {
+    return;
+  }
+
   const processOwnerId = process.getuid?.();
+  const rootDevice = rootEntry.dev;
 
-  const visit = async (path: string): Promise<void> => {
-    const entry = await lstat(path);
-
+  const visit = async (path: string, entry: Stats): Promise<void> => {
     const decision = decidePermissionRepair({
       kind: entryKind(entry),
       mode: entry.mode,
       ownerId: entry.uid,
       device: entry.dev,
       processOwnerId,
-      rootDevice: rootEntry.dev,
+      rootDevice,
     });
 
     if (decision.action === 'skip') {
@@ -137,19 +167,80 @@ const repairPermissions = async (root: string): Promise<void> => {
     }
 
     if (decision.action === 'repair') {
-      await chmod(path, decision.mode);
+      try {
+        await chmod(path, decision.mode);
+      } catch (error) {
+        if (isMissingFile(error)) {
+          return;
+        }
+
+        throw error;
+      }
     }
 
-    const names = await readdir(path);
+    let names: string[];
 
-    await Promise.all(names.map((name) => visit(join(path, name))));
+    try {
+      names = await readdir(path);
+    } catch (error) {
+      if (isMissingFile(error)) {
+        return;
+      }
+
+      throw error;
+    }
+
+    const visits = names.map(async (name) => {
+      const childPath = join(path, name);
+      const child = await readChild(childPath, readEntry);
+
+      if (child !== undefined) {
+        await visit(childPath, child);
+      }
+    });
+
+    const results = await Promise.allSettled(visits);
+
+    const failures = results.flatMap((result) => {
+      if (result.status !== 'rejected' || isMissingFile(result.reason)) {
+        return [];
+      }
+
+      return [toError(result.reason)];
+    });
+
+    const [failure] = failures;
+
+    if (failure !== undefined) {
+      throw failure;
+    }
   };
 
-  await visit(root);
+  await visit(root, rootEntry);
 };
 
-const removalFailureMessage = (folder: string, error: unknown): string =>
-  `Could not remove temporary folder ${folder}: ${errorMessage(error)}. Fix its permissions and delete it by hand, for example: chmod -R u+w '${folder}' && rm -rf '${folder}'`;
+const mountInfoPath = '/proc/self/mountinfo';
+
+const readMountPoints = async (): Promise<string[]> => {
+  try {
+    return parseMountPoints(await readFile(mountInfoPath, 'utf8'));
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return [];
+    }
+
+    throw error;
+  }
+};
+
+const removalFailureMessage = (folder: string, error: unknown): string => {
+  const quotedFolder = quoteShellArgument(folder);
+
+  return `Could not remove temporary folder ${folder}: ${errorMessage(error)}. Fix its permissions and delete it by hand, for example: chmod -R u+w ${quotedFolder} && rm -rf ${quotedFolder}`;
+};
+
+const mountFailureMessage = (folder: string, mountPoint: string): string =>
+  `Could not remove temporary folder ${folder}: it holds the mount point ${mountPoint}. Unmount it before deleting the folder by hand.`;
 
 // Returns the cleanup error, so a caller without a handle can still report it. A missing folder is
 // success.
@@ -177,7 +268,13 @@ export const removeAgentTemporaryFolder = async (
   }
 
   try {
-    await repairPermissions(folder);
+    const mountPoint = mountPointInside(folder, await readMountPoints());
+
+    if (mountPoint !== undefined) {
+      return mountFailureMessage(folder, mountPoint);
+    }
+
+    await repairPermissions(folder, lstat);
     await rm(folder, { recursive: true, force: true });
 
     return undefined;
