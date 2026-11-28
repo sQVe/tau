@@ -51,6 +51,11 @@ const decisions: { name: string; entry: PermissionEntryFacts; decision: Permissi
     decision: { action: 'repair', mode: 0o2755 },
   },
   {
+    name: 'an owned directory with lstat type bits',
+    entry: facts({ mode: 0o40555 }),
+    decision: { action: 'repair', mode: 0o755 },
+  },
+  {
     name: 'an owned directory with owner access',
     entry: facts({ mode: 0o700 }),
     decision: { action: 'descend' },
@@ -78,17 +83,28 @@ it('decodes every mount point escape', () => {
   expect(parseMountPoints(line)).toEqual(['/a b\tc\nd\\e']);
 });
 
+it('skips blank lines around a mount point', () => {
+  const line = '1 0 8:1 / /a/b rw - ext4 /dev/sda1 rw\n\n';
+
+  expect(parseMountPoints(line)).toEqual(['/a/b']);
+});
+
 const parseCases: { name: string; mountinfo: string; mountPoints: string[] }[] = [
   { name: 'an empty mountinfo', mountinfo: '', mountPoints: [] },
-  {
-    name: 'a row with an empty mount point',
-    mountinfo: '1 0 8:1 /  rw - ext4 /dev/sda1 rw',
-    mountPoints: [],
-  },
+  { name: 'blank lines', mountinfo: '\n\n', mountPoints: [] },
 ];
 
 it.each(parseCases)('parses $name as no mount points', ({ mountinfo, mountPoints }) => {
   expect(parseMountPoints(mountinfo)).toEqual(mountPoints);
+});
+
+const unreadableRows: { name: string; row: string }[] = [
+  { name: 'an empty mount point', row: '1 0 8:1 /  rw - ext4 /dev/sda1 rw' },
+  { name: 'a missing mount point', row: '1 0 8:1 /' },
+];
+
+it.each(unreadableRows)('rejects a row with $name', ({ row }) => {
+  expect(() => parseMountPoints(row)).toThrow(`Unreadable mountinfo row: ${row}`);
 });
 
 const mountCases: {

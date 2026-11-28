@@ -41,13 +41,15 @@ const notifyFailure = (context: WorkerScanContext, message: string): void => {
   }
 };
 
+const sweepFailureText = (message: string): string => `Worker folder sweep failed: ${message}`;
+
 const notifyRemovalFailure = (context: WorkerScanContext, removal: FailedRemoval): void => {
   try {
     notifyOnce(
       context.ui,
       'worker-folder-sweep',
       removal.folder,
-      `Worker folder sweep failed: ${removal.message}`,
+      sweepFailureText(removal.message),
       'error',
     );
   } catch {
@@ -120,21 +122,22 @@ export const createWorkerScan = (
   const sweepFolders = async (context: WorkerScanContext, runtime: HcRuntime): Promise<void> => {
     const sweep = await readSweep(runtime);
 
-    for (const message of sweep.errors) {
+    const notices = [
+      ...sweep.errors.map((message) => () => {
+        notifyFailure(context, sweepFailureText(message));
+      }),
+      ...sweep.failedRemovals.map((removal) => () => {
+        notifyRemovalFailure(context, removal);
+      }),
+    ];
+
+    for (const notify of notices) {
       // A notification can shut the session down, which clears the run and its remaining messages.
       if (isRunAborted(runtime)) {
         return;
       }
 
-      notifyFailure(context, `Worker folder sweep failed: ${message}`);
-    }
-
-    for (const removal of sweep.failedRemovals) {
-      if (isRunAborted(runtime)) {
-        return;
-      }
-
-      notifyRemovalFailure(context, removal);
+      notify();
     }
   };
 

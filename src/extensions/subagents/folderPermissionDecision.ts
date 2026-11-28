@@ -53,11 +53,20 @@ const decodeMountPoint = (field: string): string =>
   field.replaceAll(/\\(?:040|011|012|134)/gu, (escape) => mountEscapes[escape] ?? escape);
 
 // Field 5 of each mountinfo line is the mount point, with spaces and control characters escaped.
+// A row that cannot be read would hide a mount, so it refuses instead of reporting no mounts.
 export const parseMountPoints = (mountinfo: string): string[] =>
   mountinfo.split('\n').flatMap((line) => {
+    if (line.trim() === '') {
+      return [];
+    }
+
     const field = line.split(' ')[4];
 
-    return field === undefined || field === '' ? [] : [decodeMountPoint(field)];
+    if (field === undefined || field === '') {
+      throw new Error(`Unreadable mountinfo row: ${line}`);
+    }
+
+    return [decodeMountPoint(field)];
   });
 
 export const mountPointInside = (
