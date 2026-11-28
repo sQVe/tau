@@ -247,7 +247,7 @@ it('resumes a saved worker session without waiting once it holds the answer rece
 
   const startSession = () =>
     createBoundSession(
-      () => undefined,
+      onTestFinished,
       {
         cwd: launched.cwd,
         agentDirectory: worker.agentDirectory,

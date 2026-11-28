@@ -45,6 +45,9 @@ interface AgentDirectoryOwnership {
 // restores the variable for such a session and touches no process state for any other session.
 const agentDirectoryOwners = new WeakMap<AgentSession, AgentDirectoryOwnership>();
 
+// A session that already emitted session_shutdown and disposed is not shut down twice.
+const shutDownSessions = new WeakSet<AgentSession>();
+
 const writeAgentDirectory = (value: string | undefined): void => {
   if (value === undefined) {
     delete process.env.PI_CODING_AGENT_DIR;
@@ -72,12 +75,18 @@ const takeOwnership = (session: AgentSession): AgentDirectoryOwnership | undefin
 };
 
 // A raw AgentSession.dispose() invalidates the runner without a shutdown event. Pi's runtime emits
-// session_shutdown first, so extensions can stop their timers and subscriptions.
+// session_shutdown first, so extensions can stop their timers and subscriptions. A second call for
+// a session that already shut down emits nothing and disposes nothing.
 export const shutdownSession = async (session: AgentSession): Promise<void> => {
+  if (shutDownSessions.has(session)) {
+    return;
+  }
+
   const ownership = takeOwnership(session);
 
   if (ownership === undefined) {
     await emitShutdown(session);
+    shutDownSessions.add(session);
 
     return;
   }
@@ -91,6 +100,7 @@ export const shutdownSession = async (session: AgentSession): Promise<void> => {
 
   try {
     await emitShutdown(session);
+    shutDownSessions.add(session);
   } finally {
     writeAgentDirectory(ownership.previous);
   }
@@ -168,26 +178,32 @@ export const createPiSession = async (
   // session use instead of the developer's own agent directory.
   process.env.PI_CODING_AGENT_DIR = options.agentDirectory;
 
-  let created: PiSession;
+  let created: PiSession | undefined;
 
   try {
     created = await buildSession(options);
+
+    const session = created.session;
+
+    agentDirectoryOwners.set(session, {
+      agentDirectory: options.agentDirectory,
+      previous: previousAgentDirectory,
+    });
+
+    registerCleanup(async () => {
+      await shutdownSession(session);
+    });
+
+    return created;
   } catch (error) {
+    if (created !== undefined) {
+      agentDirectoryOwners.delete(created.session);
+    }
+
     writeAgentDirectory(previousAgentDirectory);
 
     throw error;
   }
-
-  agentDirectoryOwners.set(created.session, {
-    agentDirectory: options.agentDirectory,
-    previous: previousAgentDirectory,
-  });
-
-  registerCleanup(async () => {
-    await shutdownSession(created.session);
-  });
-
-  return created;
 };
 
 type BindOptions = Parameters<
