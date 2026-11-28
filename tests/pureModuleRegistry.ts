@@ -109,6 +109,7 @@ export const pureModules = [
   'src/extensions/subagents/capacityRefusal.ts',
   'src/extensions/subagents/deadlineDecision.ts',
   'src/extensions/subagents/eventDecision.ts',
+  'src/extensions/subagents/folderPermissionDecision.ts',
   'src/extensions/subagents/fullCheckRefusal.ts',
   'src/extensions/subagents/incompleteReport.ts',
   'src/extensions/subagents/launchEnvironment.ts',

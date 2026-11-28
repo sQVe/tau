@@ -27,9 +27,15 @@ import type {
 import { assignmentPrefixFromName } from './workerName.js';
 import { removeScratchFolder, scratchRootFor } from './workerScratch.js';
 
+export interface FailedRemoval {
+  folder: string;
+  message: string;
+}
+
 export interface WorkerFolderSweep {
   removed: string[];
   errors: string[];
+  failedRemovals: FailedRemoval[];
 }
 
 interface TerminalRead {
@@ -42,6 +48,11 @@ interface TerminalFacts {
   terminals: readonly WorkerTerminalFact[] | 'unread';
   finishedAddresses: string[];
   errors: string[];
+}
+
+interface DecidedRemovals {
+  removed: string[];
+  failedRemovals: FailedRemoval[];
 }
 
 const terminalReadTimeout = 10_000;
@@ -207,7 +218,7 @@ const readTerminalFacts = async (hc: HcRuntime): Promise<TerminalFacts> => {
 const removeDecidedFolders = async (
   agentDirectory: string,
   decision: WorkerFolderRemoval,
-): Promise<WorkerFolderSweep> => {
+): Promise<DecidedRemovals> => {
   const scratchRoot = scratchRootFor(agentDirectory);
   const snapshotRoot = snapshotRootFor(agentDirectory);
 
@@ -238,7 +249,9 @@ const removeDecidedFolders = async (
 
   return {
     removed: removals.filter((removal) => removal.error === undefined).map(({ path }) => path),
-    errors: removals.flatMap(({ error }) => (error === undefined ? [] : [error])),
+    failedRemovals: removals.flatMap(({ path, error }) =>
+      error === undefined ? [] : [{ folder: path, message: error }],
+    ),
   };
 };
 
@@ -292,7 +305,8 @@ const sweepUnderLock = async (
 
   return {
     removed: removal.removed,
-    errors: [...readErrors, ...markerErrors, ...removal.errors],
+    errors: [...readErrors, ...markerErrors],
+    failedRemovals: removal.failedRemovals,
   };
 };
 

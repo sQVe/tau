@@ -1,5 +1,6 @@
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 
+import { notifyOnce } from '../../config/config.js';
 import { errorMessage } from '../../errors.js';
 import { currentTerminalAddress } from '../../hc/hc.js';
 import type { HcRuntime } from '../../hc/hc.js';
@@ -8,6 +9,7 @@ import type { DeadlineWatchdog } from './deadlineWatchdog.js';
 import { readWorkerChildren } from './workerDelivery.js';
 import type { WorkerChildRead, WorkerDelivery } from './workerDelivery.js';
 import { sweepWorkerFolders } from './workerFolderSweep.js';
+import type { FailedRemoval } from './workerFolderSweep.js';
 
 export type WorkerScanContext = Pick<
   ExtensionContext,
@@ -24,11 +26,32 @@ export interface WorkerScan {
 
 type ScanOutcome = 'retry' | 'done';
 
+interface SweepRead {
+  errors: string[];
+  failedRemovals: FailedRemoval[];
+}
+
 const isRunAborted = (runtime: HcRuntime): boolean => runtime.signal?.aborted === true;
 
 const notifyFailure = (context: WorkerScanContext, message: string): void => {
   try {
     context.ui.notify(message, 'error');
+  } catch {
+    // A replaced session makes its old context stale, so the error has nowhere to go.
+  }
+};
+
+const sweepFailureText = (message: string): string => `Worker folder sweep failed: ${message}`;
+
+const notifyRemovalFailure = (context: WorkerScanContext, removal: FailedRemoval): void => {
+  try {
+    notifyOnce(
+      context.ui,
+      'worker-folder-sweep',
+      removal.folder,
+      sweepFailureText(removal.message),
+      'error',
+    );
   } catch {
     // A replaced session makes its old context stale, so the error has nowhere to go.
   }
@@ -86,26 +109,35 @@ export const createWorkerScan = (
     }
   };
 
-  const readSweepMessages = async (runtime: HcRuntime): Promise<string[]> => {
+  const readSweep = async (runtime: HcRuntime): Promise<SweepRead> => {
     try {
       const sweep = await sweepWorkerFolders(runtime, agentDirectory, Date.now, []);
 
-      return sweep.errors;
+      return { errors: sweep.errors, failedRemovals: sweep.failedRemovals };
     } catch (error) {
-      return [errorMessage(error)];
+      return { errors: [errorMessage(error)], failedRemovals: [] };
     }
   };
 
   const sweepFolders = async (context: WorkerScanContext, runtime: HcRuntime): Promise<void> => {
-    const messages = await readSweepMessages(runtime);
+    const sweep = await readSweep(runtime);
 
-    for (const message of messages) {
+    const notices = [
+      ...sweep.errors.map((message) => () => {
+        notifyFailure(context, sweepFailureText(message));
+      }),
+      ...sweep.failedRemovals.map((removal) => () => {
+        notifyRemovalFailure(context, removal);
+      }),
+    ];
+
+    for (const notify of notices) {
       // A notification can shut the session down, which clears the run and its remaining messages.
       if (isRunAborted(runtime)) {
         return;
       }
 
-      notifyFailure(context, `Worker folder sweep failed: ${message}`);
+      notify();
     }
   };
 

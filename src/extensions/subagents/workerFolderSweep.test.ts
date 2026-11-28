@@ -184,7 +184,7 @@ it('removes the scratch folder of a finished worker', async () => {
   const result = await sweepAt(hc, agentDirectory, bornAt(folder) + 2 * minute, []);
 
   expect(existsSync(folder)).toBe(false);
-  expect(result).toEqual({ removed: [folder], errors: [] });
+  expect(result).toEqual({ removed: [folder], errors: [], failedRemovals: [] });
 });
 
 it('removes the scratch folder of a worker hc no longer lists', async () => {
@@ -220,7 +220,7 @@ it('keeps the scratch folder of a running worker', async () => {
   const result = await sweepAt(hc, agentDirectory, bornAt(folder) + 2 * minute, []);
 
   expect(existsSync(folder)).toBe(true);
-  expect(result).toEqual({ removed: [], errors: [] });
+  expect(result).toEqual({ removed: [], errors: [], failedRemovals: [] });
 });
 
 it('reports a failed hc list', async () => {
@@ -281,7 +281,7 @@ it('removes a snapshot unused for a day and keeps the one a running worker names
 
   expect(existsSync(unused)).toBe(false);
   expect(existsSync(used)).toBe(true);
-  expect(result).toEqual({ removed: [unused], errors: [] });
+  expect(result).toEqual({ removed: [unused], errors: [], failedRemovals: [] });
 });
 
 it('keeps the old snapshot a starting follow-up reuses', async () => {
@@ -485,8 +485,14 @@ it('reports a removal error and keeps the redirected folder', async () => {
 
   expect(existsSync(target)).toBe(true);
   expect(result.removed).toEqual([]);
-  expect(result.errors).toHaveLength(1);
-  expect(result.errors[0]).toContain('redirected');
+  expect(result.errors).toEqual([]);
+
+  expect(result.failedRemovals).toEqual([
+    {
+      folder: join(scratchRoot, 'assignment-a'),
+      message: 'Temporary root ws is redirected. Cleanup refused.',
+    },
+  ]);
 });
 
 const actualFsPromises = await vi.importActual<typeof fsPromises>('node:fs/promises');
@@ -539,7 +545,7 @@ it('skips a folder that vanishes while the sweep reads it', async () => {
   const result = await sweepAt(hc, agentDirectory, bornAt(staying) + 2 * minute, []);
 
   expect(existsSync(staying)).toBe(false);
-  expect(result).toEqual({ removed: [staying], errors: [] });
+  expect(result).toEqual({ removed: [staying], errors: [], failedRemovals: [] });
 });
 
 it('fails the sweep when a folder cannot be read for another reason', async () => {
@@ -821,7 +827,7 @@ it('writes the unused marker and removes the snapshot a day later', async () => 
 
   expect(existsSync(snapshot)).toBe(true);
   expect(statSync(marker).mtimeMs).toBeCloseTo(firstSweep, -1);
-  expect(first).toEqual({ removed: [], errors: [] });
+  expect(first).toEqual({ removed: [], errors: [], failedRemovals: [] });
 
   const markedAt = statSync(marker).mtimeMs;
 
@@ -832,7 +838,7 @@ it('writes the unused marker and removes the snapshot a day later', async () => 
   const second = await sweepAt(hc, agentDirectory, markedAt + 24 * hour, []);
 
   expect(existsSync(snapshot)).toBe(false);
-  expect(second).toEqual({ removed: [snapshot], errors: [] });
+  expect(second).toEqual({ removed: [snapshot], errors: [], failedRemovals: [] });
 });
 
 it('clears the marker when a running worker names the snapshot', async () => {
@@ -848,7 +854,7 @@ it('clears the marker when a running worker names the snapshot', async () => {
 
   expect(existsSync(snapshot)).toBe(true);
   expect(readdirSync(snapshot)).toEqual([]);
-  expect(result).toEqual({ removed: [], errors: [] });
+  expect(result).toEqual({ removed: [], errors: [], failedRemovals: [] });
 });
 
 it('reports a marker that cannot be written and still removes the other folders', async () => {
