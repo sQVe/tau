@@ -452,7 +452,31 @@ it('wraps a registerTool that the host replaces after the install', () => {
   ]);
 });
 
-it('reinstalls when the host drops the wrapper of an unstable install', () => {
+// Pi's registerTool refuses a tool without an object parameter schema before it stores the tool.
+// tests/piHostToolRegistration.test.ts checks that refusal against the real host.
+const hasObjectParameters = (tool: unknown): boolean => {
+  const parameters = isRecord(tool) ? tool['parameters'] : undefined;
+
+  return typeof parameters === 'object' && parameters !== null && !Array.isArray(parameters);
+};
+
+const requireObjectParameters = (tool: unknown): void => {
+  if (!hasObjectParameters(tool)) {
+    throw new Error('must define an object parameter schema');
+  }
+};
+
+const piRegistration =
+  (registered: unknown[]) =>
+  (tool: unknown): void => {
+    requireObjectParameters(tool);
+
+    registered.push(tool);
+  };
+
+const reinstallAfterReplacement = (
+  replace: (registered: unknown[]) => (tool: unknown) => unknown,
+): { first: unknown[]; second: unknown[] } => {
   const first: unknown[] = [];
   const second: unknown[] = [];
   let stored = (tool: unknown): unknown => first.push(tool);
@@ -468,19 +492,52 @@ it('reinstalls when the host drops the wrapper of an unstable install', () => {
 
   strictToolRegistration(api);
 
-  stored = (tool) => second.push(tool);
+  stored = replace(second);
 
   strictToolRegistration(api);
   registerThrough(api, Type.Object({ nested: Type.Object({ value: Type.String() }) }));
 
+  return { first, second };
+};
+
+it('reinstalls when the host drops the wrapper of an unstable install', () => {
+  const { first, second } = reinstallAfterReplacement(piRegistration);
+
   expect(first).toEqual([]);
 
-  expect(second.at(-1)).toMatchObject({
-    parameters: {
-      additionalProperties: false,
-      properties: { nested: { additionalProperties: false } },
+  expect(second).toMatchObject([
+    {
+      parameters: {
+        additionalProperties: false,
+        properties: { nested: { additionalProperties: false } },
+      },
     },
-  });
+  ]);
+});
+
+it('reinstalls when the replacement returns from the probe without storing it', () => {
+  const replacement =
+    (registered: unknown[]) =>
+    (tool: unknown): void => {
+      if (!hasObjectParameters(tool)) {
+        return;
+      }
+
+      registered.push(tool);
+    };
+
+  const { first, second } = reinstallAfterReplacement(replacement);
+
+  expect(first).toEqual([]);
+
+  expect(second).toMatchObject([
+    {
+      parameters: {
+        additionalProperties: false,
+        properties: { nested: { additionalProperties: false } },
+      },
+    },
+  ]);
 });
 
 it('reports a readback that is not callable with its own message', () => {
@@ -539,27 +596,6 @@ it('installs through a readback that freezes the tool it receives', () => {
     },
   ]);
 });
-
-// Pi's registerTool refuses a tool without an object parameter schema before it stores the tool.
-// tests/piHostToolRegistration.test.ts checks that refusal against the real host.
-const requireObjectParameters = (tool: unknown): void => {
-  const parameters = isRecord(tool) ? tool['parameters'] : undefined;
-
-  const hasObjectParameters =
-    typeof parameters === 'object' && parameters !== null && !Array.isArray(parameters);
-
-  if (!hasObjectParameters) {
-    throw new Error('must define an object parameter schema');
-  }
-};
-
-const piRegistration =
-  (registered: unknown[]) =>
-  (tool: unknown): void => {
-    requireObjectParameters(tool);
-
-    registered.push(tool);
-  };
 
 it('does not register the probe when the readback reaches the original registration', () => {
   const registered: unknown[] = [];
