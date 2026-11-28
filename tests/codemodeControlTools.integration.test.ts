@@ -72,15 +72,14 @@ const runWorker = async (responses: FauxResponseStep[]) => {
     vi.unstubAllEnvs();
   });
 
-  vi.stubEnv('PI_CODING_AGENT_DIR', directory);
   vi.stubEnv('TAU_ROLE', 'worker');
   vi.stubEnv('HC_TERMINAL_ID', workerTerminal);
   const provider = fauxProvider({ provider: 'tau-codemode-fixture' });
   const model = provider.getModel();
   const assignmentId = '3f9a2c1d-6b7e-4c2a-9d1f-0a1b2c3d4e5f';
   const sessionId = '11111111-1111-1111-1111-111111111111';
-  const path = assignmentPath(assignmentId);
-  const sessionFile = join(assignmentDirectory(assignmentId), `${sessionId}.jsonl`);
+  const path = assignmentPath(assignmentId, directory);
+  const sessionFile = join(assignmentDirectory(assignmentId, directory), `${sessionId}.jsonl`);
 
   const loadout: Assignment['loadout'] = {
     harness: 'pi',
@@ -98,28 +97,31 @@ const runWorker = async (responses: FauxResponseStep[]) => {
     packages: [],
   };
 
-  await writeAssignment({
-    version: 4,
-    assignmentId,
-    task: 'Inspect source.txt.',
-    acceptance: [],
-    label: null,
-    profile: 'worker',
-    loadout,
-    routing: null,
-    packageSnapshot: null,
-    session: { id: sessionId, file: sessionFile },
-    parentSession: join(directory, 'parent.jsonl'),
-    cwd: directory,
-    parentTerminal: 'manager',
-    deadline: Date.now() + 30_000,
-    createdAt: Date.now(),
-    previousAssignmentId: null,
-    extensionPackages: null,
-    questions: [],
-    report: null,
-    fullCheck: null,
-  });
+  await writeAssignment(
+    {
+      version: 4,
+      assignmentId,
+      task: 'Inspect source.txt.',
+      acceptance: [],
+      label: null,
+      profile: 'worker',
+      loadout,
+      routing: null,
+      packageSnapshot: null,
+      session: { id: sessionId, file: sessionFile },
+      parentSession: join(directory, 'parent.jsonl'),
+      cwd: directory,
+      parentTerminal: 'manager',
+      deadline: Date.now() + 30_000,
+      createdAt: Date.now(),
+      previousAssignmentId: null,
+      extensionPackages: null,
+      questions: [],
+      report: null,
+      fullCheck: null,
+    },
+    directory,
+  );
 
   const hc = createHcFake();
 
@@ -192,7 +194,6 @@ const runManager = async (responses: FauxResponseStep[]) => {
     vi.unstubAllEnvs();
   });
 
-  vi.stubEnv('PI_CODING_AGENT_DIR', directory);
   vi.stubEnv('TAU_ROLE', '');
   const provider = fauxProvider({ provider: 'tau-codemode-manager' });
   const sessionManager = SessionManager.create(directory, join(directory, 'sessions'));

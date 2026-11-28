@@ -43,6 +43,19 @@ const assignmentWithSessionInFolder = (): Assignment => {
   return { ...fixture, session };
 };
 
+const assignmentWithSessionIn = (agentDirectory: string): Assignment => {
+  const fixture = JSON.parse(readFileSync(fixturePath('valid.json'), 'utf8')) as Assignment;
+  const sessionId = fixture.session.id;
+
+  return {
+    ...fixture,
+    session: {
+      id: sessionId,
+      file: join(assignmentDirectory(fixture.assignmentId, agentDirectory), `${sessionId}.jsonl`),
+    },
+  };
+};
+
 it('reads version 4 assignment unchanged', async () => {
   const path = fixturePath('valid.json');
   const before = readFileSync(path);
@@ -218,6 +231,48 @@ it('writes the assignment in a private folder and reads it back', async () => {
   await writeAssignment(assignment);
 
   expect(statSync(assignmentDirectory(assignment.assignmentId)).mode & 0o777).toBe(0o700);
+  expect(await readAssignment(assignmentPath(assignment.assignmentId))).toEqual(assignment);
+});
+
+it('builds assignment paths under a given agent directory', () => {
+  const directory = temporaryDirectory(onTestFinished, 'tau-assignment-given-');
+  const assignmentId = '3f9a2c1d-6b7e-4c2a-9d1f-0a1b2c3d4e5f';
+  const assignmentRoot = join(directory, 'tau', checkoutFolder, 'assignments', assignmentId);
+
+  expect(assignmentDirectory(assignmentId, directory)).toBe(assignmentRoot);
+  expect(assignmentPath(assignmentId, directory)).toBe(join(assignmentRoot, 'assignment.json'));
+});
+
+it('writes an assignment under a given agent directory without changing the environment', async () => {
+  const environmentDirectory = useAgentDirectory();
+  const directory = temporaryDirectory(onTestFinished, 'tau-assignment-given-');
+  const assignment = assignmentWithSessionIn(directory);
+
+  await writeAssignment(assignment, directory);
+
+  expect(existsSync(assignmentPath(assignment.assignmentId, directory))).toBe(true);
+
+  expect(existsSync(assignmentDirectory(assignment.assignmentId, environmentDirectory))).toBe(
+    false,
+  );
+
+  expect(await readAssignment(assignmentPath(assignment.assignmentId, directory))).toEqual(
+    assignment,
+  );
+
+  expect(process.env.PI_CODING_AGENT_DIR).toBe(environmentDirectory);
+});
+
+it('uses the environment agent directory by default', async () => {
+  const directory = useAgentDirectory();
+  const assignment = assignmentWithSessionInFolder();
+
+  expect(assignmentDirectory(assignment.assignmentId)).toBe(
+    join(directory, 'tau', checkoutFolder, 'assignments', assignment.assignmentId),
+  );
+
+  await writeAssignment(assignment);
+
   expect(await readAssignment(assignmentPath(assignment.assignmentId))).toEqual(assignment);
 });
 
