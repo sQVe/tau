@@ -524,6 +524,28 @@ it('removes a read-only tree when no mount point sits inside it', async () => {
   expect(existsSync(folder)).toBe(false);
 });
 
+it('refuses a folder that is itself a mount point', async () => {
+  const { agentDirectory, folder } = readOnlyTree('tau-scratch-mount-');
+
+  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${folder} rw - ext4 /dev/sda1 rw\n`));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  expect(error).toContain(`temporary folder ${folder}:`);
+  expect(error).toMatch(/unmount[^.]*before deleting/iu);
+  expect(error).not.toContain('chmod -R');
+  expect(error).not.toContain('rm -rf');
+  expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(existsSync(folder)).toBe(true);
+});
+
 it('refuses a folder that holds a nested mount point', async () => {
   const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
   const mountPoint = `${folder}/locked mount`;
@@ -542,7 +564,7 @@ it('refuses a folder that holds a nested mount point', async () => {
 
   expect(error).toContain(`temporary folder ${folder}:`);
   expect(error).toContain(`mount point ${mountPoint}.`);
-  expect(error).toContain('Unmount it');
+  expect(error).toMatch(/unmount[^.]*before deleting/iu);
   expect(error).not.toContain('chmod -R');
   expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
@@ -566,10 +588,12 @@ it('reports a mountinfo read error without repairing', async () => {
   const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
   const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
 
-  expect(error).toBe(
-    `Could not remove temporary folder ${folder}: the mount state could not be read: mountinfo failed. Check whether a mount point sits inside the folder before deleting it by hand.`,
-  );
-
+  expect(error).toContain(folder);
+  expect(error).toContain('mountinfo failed');
+  expect(error).toContain('mount state could not be read');
+  expect(error).toContain('folder itself or anything inside it');
+  expect(error).toMatch(/unmount any match before deleting/iu);
+  expect(error).toContain('leave the folder alone');
   expect(error).not.toContain('chmod -R');
   expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);

@@ -243,7 +243,7 @@ const mountFailureMessage = (folder: string, mountPoint: string): string =>
   `Could not remove temporary folder ${folder}: it holds the mount point ${mountPoint}. Unmount it before deleting the folder by hand.`;
 
 const mountReadFailureMessage = (folder: string, error: unknown): string =>
-  `Could not remove temporary folder ${folder}: the mount state could not be read: ${errorMessage(error)}. Check whether a mount point sits inside the folder before deleting it by hand.`;
+  `Could not remove temporary folder ${folder}: the mount state could not be read: ${errorMessage(error)}. Check whether the folder itself or anything inside it is a mount point, and unmount any match before deleting the folder. If you cannot check, leave the folder alone.`;
 
 // Returns the cleanup error, so a caller without a handle can still report it. A missing folder is
 // success.
