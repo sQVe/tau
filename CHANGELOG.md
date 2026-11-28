@@ -1,5 +1,14 @@
 # tau
 
+## 1.6.5
+
+### Patch Changes
+
+- [#861](https://github.com/sQVe/tau/pull/861)
+  [`cac2606`](https://github.com/sQVe/tau/commit/cac260658f6efb1850c653e0c42bf71198c32fbd) Thanks
+  [@sQVe](https://github.com/sQVe)! - Move the `env -S` split-string parser out of the wrapper
+  analysis entry into its own module. The parser's behaviour does not change.
+
 ## 1.6.4
 
 ### Patch Changes
