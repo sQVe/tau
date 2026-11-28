@@ -1,0 +1,43 @@
+export type PermissionEntryKind = 'directory' | 'file' | 'symlink' | 'other';
+
+export interface PermissionEntryFacts {
+  kind: PermissionEntryKind;
+  mode: number;
+  ownerId: number;
+  device: number;
+  processOwnerId: number | undefined;
+  rootDevice: number;
+}
+
+export type PermissionDecision =
+  | { action: 'repair'; mode: number }
+  | { action: 'descend' }
+  | { action: 'skip' };
+
+export const isPermissionDenied = (code: string | undefined): boolean =>
+  code === 'EACCES' || code === 'EPERM';
+
+const ownerAccessMask = 0o700;
+const permissionBits = 0o7777;
+
+const hasOwnerAccess = (mode: number): boolean => (mode & ownerAccessMask) === ownerAccessMask;
+
+const isOwnedByProcess = (facts: PermissionEntryFacts): boolean =>
+  facts.ownerId === facts.processOwnerId;
+
+const isOnRootDevice = (facts: PermissionEntryFacts): boolean => facts.device === facts.rootDevice;
+
+const isRepairableDirectory = (facts: PermissionEntryFacts): boolean =>
+  facts.kind === 'directory' && isOwnedByProcess(facts) && isOnRootDevice(facts);
+
+export const decidePermissionRepair = (facts: PermissionEntryFacts): PermissionDecision => {
+  if (!isRepairableDirectory(facts)) {
+    return { action: 'skip' };
+  }
+
+  if (hasOwnerAccess(facts.mode)) {
+    return { action: 'descend' };
+  }
+
+  return { action: 'repair', mode: (facts.mode & permissionBits) | ownerAccessMask };
+};

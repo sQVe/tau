@@ -1,0 +1,68 @@
+import { expect, it } from 'vitest';
+
+import { decidePermissionRepair, isPermissionDenied } from './folderPermissionDecision.js';
+import type { PermissionDecision, PermissionEntryFacts } from './folderPermissionDecision.js';
+
+const processOwnerId = 1000;
+const rootDevice = 7;
+
+const facts = (overrides: Partial<PermissionEntryFacts>): PermissionEntryFacts => ({
+  kind: 'directory',
+  mode: 0o755,
+  ownerId: processOwnerId,
+  device: rootDevice,
+  processOwnerId,
+  rootDevice,
+  ...overrides,
+});
+
+const decisions: { name: string; entry: PermissionEntryFacts; decision: PermissionDecision }[] = [
+  { name: 'a file', entry: facts({ kind: 'file', mode: 0o444 }), decision: { action: 'skip' } },
+  { name: 'a symlink', entry: facts({ kind: 'symlink' }), decision: { action: 'skip' } },
+  { name: 'another entry type', entry: facts({ kind: 'other' }), decision: { action: 'skip' } },
+  {
+    name: 'a directory owned by someone else',
+    entry: facts({ ownerId: processOwnerId + 1 }),
+    decision: { action: 'skip' },
+  },
+  {
+    name: 'a directory on another device',
+    entry: facts({ device: rootDevice + 1 }),
+    decision: { action: 'skip' },
+  },
+  {
+    name: 'a directory with an unknown process owner',
+    entry: facts({ processOwnerId: undefined }),
+    decision: { action: 'skip' },
+  },
+  {
+    name: 'an owned directory without owner access',
+    entry: facts({ mode: 0o555 }),
+    decision: { action: 'repair', mode: 0o755 },
+  },
+  {
+    name: 'an owned directory that keeps its setgid bit',
+    entry: facts({ mode: 0o2555 }),
+    decision: { action: 'repair', mode: 0o2755 },
+  },
+  {
+    name: 'an owned directory with owner access',
+    entry: facts({ mode: 0o700 }),
+    decision: { action: 'descend' },
+  },
+];
+
+it.each(decisions)('decides $name', ({ entry, decision }) => {
+  expect(decidePermissionRepair(entry)).toEqual(decision);
+});
+
+const permissionCodes: { code: string | undefined; denied: boolean }[] = [
+  { code: 'EACCES', denied: true },
+  { code: 'EPERM', denied: true },
+  { code: 'ENOENT', denied: false },
+  { code: undefined, denied: false },
+];
+
+it.each(permissionCodes)('treats $code as a permission denial: $denied', ({ code, denied }) => {
+  expect(isPermissionDenied(code)).toBe(denied);
+});
