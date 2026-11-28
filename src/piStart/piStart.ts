@@ -61,18 +61,38 @@ interface LaunchPlacement {
   tabNameFlag: string;
 }
 
-export interface PiLaunchResult {
+interface PiLaunchFacts {
   exitCode: number | null;
   killed: boolean;
   timedOut: boolean;
   aborted: boolean;
-  reply: string | undefined;
-  terminal: string | undefined;
-  // Undefined means no readback happened, or it failed and `error` carries a `StartedTabError`. A
-  // launch can set `error` while `terminal` is live, so a caller must read both fields.
-  model: string | undefined;
+}
+
+interface PiLaunchCompleted extends PiLaunchFacts {
+  kind: 'completed';
+  reply: string;
+  terminal: string;
+  model: string;
+}
+
+// The terminal exists, but the model readback failed; `error` is the readback's StartedTabError.
+interface PiLaunchStartedUnverified extends PiLaunchFacts {
+  kind: 'startedUnverified';
+  reply: string;
+  terminal: string;
   error: unknown;
 }
+
+// The launch command threw, failed, or replied without a usable terminal. A failed command can
+// still name a live terminal.
+interface PiLaunchFailed extends PiLaunchFacts {
+  kind: 'failed';
+  reply: string | undefined;
+  terminal: string | undefined;
+  error: unknown;
+}
+
+export type PiLaunchResult = PiLaunchCompleted | PiLaunchStartedUnverified | PiLaunchFailed;
 
 interface LaunchCommand {
   command: string;
@@ -213,20 +233,14 @@ const requireCheckout = async (
   throwIfLaunchCancelled(runtime.signal);
 };
 
-const launchResult = (
+const launchFacts = (
   runtime: CommandRuntime,
   result: Awaited<ReturnType<CommandRuntime['exec']>>,
-  terminal: string | undefined,
-  error: unknown,
-): PiLaunchResult => ({
+): PiLaunchFacts => ({
   exitCode: result.code,
   killed: result.killed,
   timedOut: result.killed,
   aborted: runtime.signal?.aborted === true,
-  reply: result.stdout,
-  terminal,
-  model: undefined,
-  error,
 });
 
 const terminalOfRecord = (value: unknown): string | undefined =>
@@ -238,7 +252,10 @@ const launch = async (
   terminalOf: TerminalReply,
   request: PiReadbackRequest,
 ): Promise<PiLaunchResult> => {
-  let launched: PiLaunchResult;
+  let facts: PiLaunchFacts;
+  let reply: string;
+  let terminal: string | undefined;
+  let failure: unknown;
   const deadline = Date.now() + launchTimeoutMilliseconds;
 
   try {
@@ -247,43 +264,48 @@ const launch = async (
       timeout: launchTimeoutMilliseconds,
     });
 
-    const { terminal, error } = terminalOf(command.label, result.stdout);
+    const parsed = terminalOf(command.label, result.stdout);
 
-    launched = launchResult(
-      runtime,
-      result,
-      terminal,
-      commandFailure(command.label, result) ?? error,
-    );
+    facts = launchFacts(runtime, result);
+    reply = result.stdout;
+    terminal = parsed.terminal;
+    failure = commandFailure(command.label, result) ?? parsed.error;
   } catch (error) {
     return {
+      kind: 'failed',
       exitCode: null,
       killed: false,
       timedOut: false,
       aborted: runtime.signal?.aborted === true,
       reply: undefined,
       terminal: undefined,
-      model: undefined,
       error: normalizeLaunchCancellation(runtime.signal, error),
     };
   }
 
-  if (launched.terminal === undefined || launched.error !== undefined) {
-    return launched;
+  if (terminal === undefined || failure !== undefined) {
+    return { ...facts, kind: 'failed', reply, terminal, error: failure };
   }
 
   try {
     const model = await readStartedTerminalModel(
       request,
-      launched.reply ?? '',
-      launched.terminal,
+      reply,
+      terminal,
       deadline,
       runtime.signal,
     );
 
-    return { ...launched, model };
+    return { ...facts, kind: 'completed', reply, terminal, model };
   } catch (error) {
-    return { ...launched, aborted: runtime.signal?.aborted === true, error };
+    return {
+      ...facts,
+      kind: 'startedUnverified',
+      reply,
+      terminal,
+      aborted: runtime.signal?.aborted === true,
+      error,
+    };
   }
 };
 

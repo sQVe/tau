@@ -603,8 +603,7 @@ it('bounds the launch call with the launch timeout', async () => {
     launchRequest(root, readerFor(fake, root)),
   );
 
-  expect(result.terminal).toBe('t-new');
-  expect(result.error).toBeUndefined();
+  expect(result).toMatchObject({ kind: 'completed', terminal: 't-new' });
   expect(fake.calls[0]?.timeout).toBe(launchTimeoutMilliseconds);
 });
 
@@ -733,9 +732,39 @@ it('a nonzero launch exit returns no terminal and the launcher error', async () 
     launchRequest(root, readerFor(fake, root)),
   );
 
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(result).toMatchObject({ kind: 'failed' });
   expect(result.terminal).toBeUndefined();
-  expect(result.error).toBeInstanceOf(Error);
-  expect((result.error as Error).message).toBe('herdr-app do failed: the command exited 1');
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toBe('herdr-app do failed: the command exited 1');
+});
+
+it('a nonzero launch exit that names a terminal keeps the terminal and the launcher error', async () => {
+  const fake = createExecFake<'start'>({
+    keyOf: (command) => (command === 'herdr-app' ? 'start' : undefined),
+    handlerFor: () => () => ({
+      code: 1,
+      killed: false,
+      truncated: false,
+      stdout: '{"terminal":"t-new"}',
+      stderr: 'the command exited 1',
+    }),
+  });
+
+  const root = await createTemporaryRepository(onTestFinished);
+
+  const result = await launchPiSession(
+    { exec: fake.exec, cwd: root },
+    launchRequest(root, readerFor(fake, root)),
+  );
+
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(result).toMatchObject({ kind: 'failed', terminal: 't-new' });
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toMatch(/^herdr-app do failed/u);
+  expect(fake.calls.map((call) => call.command)).toEqual(['herdr-app']);
 });
 
 it('a killed launch returns no terminal and the launcher error', async () => {
@@ -757,11 +786,14 @@ it('a killed launch returns no terminal and the launcher error', async () => {
     launchRequest(root, readerFor(fake, root)),
   );
 
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(result).toMatchObject({ kind: 'failed' });
   expect(result.terminal).toBeUndefined();
   expect(result.killed).toBe(true);
-  expect(result.error).toBeInstanceOf(Error);
-  expect((result.error as Error).message).toContain('herdr-app do failed');
-  expect((result.error as Error).message).toContain('the launch was killed');
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toContain('herdr-app do failed');
+  expect((error as Error).message).toContain('the launch was killed');
 });
 
 it('a start bounds the creation command with the launch timeout', async () => {
@@ -834,8 +866,11 @@ it('a launch normalizes a non-Error cancellation from the creation command', asy
     launchRequest(root, readerFor(fake, root)),
   );
 
-  expect(result.error).toBeInstanceOf(Error);
-  expect((result.error as Error).cause).toBe(reason);
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(result).toMatchObject({ kind: 'failed' });
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).cause).toBe(reason);
 });
 
 it('a launch cancelled during the model readback reports the cancellation', async () => {
@@ -859,10 +894,12 @@ it('a launch cancelled during the model readback reports the cancellation', asyn
     launchRequest(root, readerFor({ ...fake, exec }, root)),
   );
 
-  expect(result.aborted).toBe(true);
-  expect(result.error).toBeInstanceOf(StartedTabError);
+  const error = result.kind === 'completed' ? undefined : result.error;
 
-  const started = result.error as StartedTabError;
+  expect(result).toMatchObject({ kind: 'startedUnverified', aborted: true });
+  expect(error).toBeInstanceOf(StartedTabError);
+
+  const started = error as StartedTabError;
 
   expect(started.cause).toBeInstanceOf(Error);
   expect((started.cause as Error).message).toBe('The started model readback was cancelled.');
@@ -912,6 +949,53 @@ it('a right-of start readback failure names the created pane', async () => {
   expect(failure).toBeInstanceOf(StartedTabError);
 
   const started = failure as StartedTabError;
+
+  expect(started.terminal).toBe('t-new');
+  expect(started.pane).toBe('p-new');
+  expect(started.message).toContain('pane p-new');
+});
+
+it('a right-of launch splits to the right of the requested pane once', async () => {
+  const fake = paneAppFake('{"pane":"p-new","terminal":"t-new"}');
+  const root = await createTemporaryRepository(onTestFinished);
+
+  const result = await launchPiSessionRightOf(
+    { exec: fake.exec, cwd: root },
+    { ...paneRequest(root, readerFor(fake, root)), environment: { TAU_ROLE: 'architect' } },
+  );
+
+  expect(result).toMatchObject({ kind: 'completed', terminal: 't-new' });
+  expect(fake.calls).toHaveLength(2);
+  expect(fake.calls[0]?.command).toBe('herdr-app');
+
+  expect(fake.calls[0]?.commandArguments).toEqual([
+    'do',
+    'pane.split',
+    '--direction',
+    'right',
+    '--pane',
+    'p-lead',
+    '--argv',
+    JSON.stringify(['env', '-C', root, 'env', 'TAU_ROLE=architect', 'pi', 'Design this']),
+  ]);
+});
+
+it('a right-of launch readback failure names the created pane', async () => {
+  const fake = createHerdrAppFake();
+  const root = await createTemporaryRepository(onTestFinished);
+
+  const result = await launchPiSessionRightOf(
+    { exec: fake.exec, cwd: root },
+    { ...paneRequest(root, readerFor(fake, root)), readForegroundArgv: mismatchingReader },
+  );
+
+  expect(result).toMatchObject({ kind: 'startedUnverified', terminal: 't-new', aborted: false });
+
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(error).toBeInstanceOf(StartedTabError);
+
+  const started = error as StartedTabError;
 
   expect(started.terminal).toBe('t-new');
   expect(started.pane).toBe('p-new');
