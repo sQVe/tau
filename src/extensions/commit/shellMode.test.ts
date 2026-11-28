@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { maximumBraceDepth, shellMode, stdinMode } from './shellMode.js';
+import { maximumBraceDepth, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';
 
 const nestedBraceWord = (levels: number, first: string, second: string): string =>
@@ -51,6 +51,11 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     name: 'keeps standard input after a stdin cluster and a file word',
     words: ['-so', 'pipefail', 'script.sh'],
     expected: { kind: 'stdin', codes: [] },
+  },
+  {
+    name: 'reads a file after a stdin option is disabled by +s',
+    words: ['-s', '+s', 'script.sh'],
+    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: false },
   },
   {
     name: 'unwraps a brace alternative at the depth cap',
@@ -413,15 +418,6 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     },
   },
 ];
-
-it('snapshots the codes of a stdin mode', () => {
-  const codes = ['git commit -m x'];
-  const mode = stdinMode(codes);
-
-  codes.push('git push');
-
-  expect(mode).toEqual({ kind: 'stdin', codes: ['git commit -m x'] });
-});
 
 it('records every distinct brace code and no -c', () => {
   const alternatives = Array.from({ length: 2_000 }, (_, index) => `a${index}`);

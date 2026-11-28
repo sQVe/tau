@@ -232,7 +232,7 @@ const namesMayBeCode = (names: string[]): boolean => names.some(isModeOptionWord
 
 const emptyCodes = (): Codes => ({ seen: new Set<string>(), values: [] });
 
-export const stdinMode = (codes: readonly string[]): ShellMode => ({
+const stdinMode = (codes: readonly string[]): ShellMode => ({
   kind: 'stdin',
   codes: [...codes],
 });
@@ -302,6 +302,9 @@ const isStdinOptionWord = (word: string): boolean => {
   return word === '--stdin' || namesStdin;
 };
 
+// A later `+s` turns standard input mode off again.
+const isStdinDisableWord = (word: string): boolean => word === '+s';
+
 // A shell takes its code from the first operand after its options, so `-c --` and `-c -x` still
 // name the code word.
 const codeOperand = (words: string[], start: number): string | undefined => {
@@ -368,7 +371,11 @@ const resolvedModeStep = (
     return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
   }
 
-  state.namesStdin ||= isStdinOptionWord(word);
+  if (isStdinOptionWord(word)) {
+    state.namesStdin = true;
+  } else if (isStdinDisableWord(word)) {
+    state.namesStdin = false;
+  }
 
   // After `-s`, a word that is not an option is a positional argument, so the shell still reads
   // its code from standard input.

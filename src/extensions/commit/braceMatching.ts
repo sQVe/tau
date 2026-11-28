@@ -1,5 +1,9 @@
 // The index of the `}` that matches the `{` at `openIndex`, counting nested braces.
 export const matchingBrace = (word: string, openIndex: number): number | undefined => {
+  if (word[openIndex] !== '{') {
+    return undefined;
+  }
+
   let depth = 0;
 
   for (let index = openIndex; index < word.length; index += 1) {

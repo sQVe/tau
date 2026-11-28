@@ -66,19 +66,17 @@ const hasExpansionStart = (text: string): boolean => {
   return false;
 };
 
-// A parameter expansion whose body holds a `/` spans a path separator, so the slash is inside the
-// expansion rather than a real separator. Only an expansion that closes in the last path segment
-// counts, because a directory expansion such as `${VENV:-/opt/venv}` resolves to a path.
+// A parameter expansion that closes in the last path segment can span the separator before it, so
+// the last segment is not a real file name. An expansion that closes in an earlier segment, such as
+// `${VENV:-/opt/venv}`, resolves to a directory path instead.
 const hasSpanningParameterExpansion = (word: string): boolean => {
-  const lastSegmentStart = word.lastIndexOf('/') + 1;
+  const lastSegmentStart = word.length - commandNameOf(word).length;
   let start = word.indexOf('${');
 
   while (start !== -1) {
     const end = matchingBrace(word, start + 1);
-    const closesInLastSegment = end !== undefined && end >= lastSegmentStart;
-    const body = end === undefined ? '' : word.slice(start + 2, end);
 
-    if (closesInLastSegment && body.includes('/')) {
+    if (end !== undefined && end >= lastSegmentStart) {
       return true;
     }
 

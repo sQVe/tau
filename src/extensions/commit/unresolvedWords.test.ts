@@ -58,9 +58,14 @@ const wordTable: { name: string; word: string; expected: boolean }[] = [
     expected: false,
   },
   {
-    name: 'treats a nested parameter expansion in the last segment as unresolved',
-    word: `\${A:-{b/c}}`,
+    name: 'treats a nested parameter expansion that spans a path separator as unresolved',
+    word: `\${A:-\${B:-c}/d}`,
     expected: true,
+  },
+  {
+    name: 'treats an unclosed parameter expansion as resolved',
+    word: `\${A/b/c`,
+    expected: false,
   },
   {
     name: 'treats a brace expansion in a directory segment as unresolved',

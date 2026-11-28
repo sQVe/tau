@@ -578,6 +578,14 @@ describe('guardToolCall', () => {
     expectOutcome(makeBashEvent(`bash -so pipefail -c 'git commit -m x'`), directory);
   });
 
+  it('blocks a file after a stdin option is disabled by +s', () => {
+    const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
+
+    writeScript(directory, 'commit.sh', 'git commit -m x\n');
+
+    expectOutcome(makeBashEvent('bash -s +s commit.sh'), directory);
+  });
+
   it('allows a positional argument after a stdin option and --', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
@@ -590,7 +598,6 @@ describe('guardToolCall', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
     writeScript(directory, 'script.sh', 'git commit -m x\n');
-    writeScript(directory, 'data.sh', 'echo hi\n');
 
     expectOutcome(makeBashEvent('bash {$FLAG,script.sh} -s data.sh'), directory);
   });
