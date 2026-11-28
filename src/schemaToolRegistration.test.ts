@@ -454,11 +454,8 @@ it('wraps a registerTool that the host replaces after the install', () => {
 
 // Pi's registerTool refuses a tool without an object parameter schema before it stores the tool.
 // tests/piHostToolRegistration.test.ts checks that refusal against the real host.
-const hasObjectParameters = (tool: unknown): boolean => {
-  const parameters = isRecord(tool) ? tool['parameters'] : undefined;
-
-  return typeof parameters === 'object' && parameters !== null && !Array.isArray(parameters);
-};
+const hasObjectParameters = (tool: unknown): boolean =>
+  isRecord(tool) && isRecord(tool['parameters']);
 
 const requireObjectParameters = (tool: unknown): void => {
   if (!hasObjectParameters(tool)) {

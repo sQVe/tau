@@ -469,6 +469,7 @@ const isProbeTool = (value: unknown): value is ProbeTool => {
 const isProbeCall = (value: unknown): value is (tool: unknown) => unknown =>
   typeof value === 'function';
 
+// Assigning probe.reached in probeOutcome makes the linter treat later reads as always false.
 const resetProbe = (probe: InstallProbe): void => {
   probe.reached = false;
 };
