@@ -272,19 +272,21 @@ const fileMode = (
   stdinMayBeCode,
 });
 
-// A `-` short-option word, split into its letters and the tail attached to them.
-const shortOption = (word: string): ShortOption | undefined => {
-  const match = /^-([A-Za-z]*)([\s\S]*)$/u.exec(word);
+// An option word, split into its letters and the tail attached to them.
+const splitOption = (word: string, marker: '-' | '+'): ShortOption | undefined => {
+  if (!word.startsWith(marker)) {
+    return undefined;
+  }
 
-  return match === null ? undefined : { letters: match[1] ?? '', tail: match[2] ?? '' };
+  const letters = /^[A-Za-z]*/u.exec(word.slice(1))?.[0] ?? '';
+
+  return { letters, tail: word.slice(letters.length + 1) };
 };
 
-// A `+` option word, split the same way; `+s` disables an option that `-s` enables.
-const plusOption = (word: string): ShortOption | undefined => {
-  const match = /^\+([A-Za-z]*)([\s\S]*)$/u.exec(word);
+const shortOption = (word: string): ShortOption | undefined => splitOption(word, '-');
 
-  return match === null ? undefined : { letters: match[1] ?? '', tail: match[2] ?? '' };
-};
+// `+s` disables an option that `-s` enables.
+const plusOption = (word: string): ShortOption | undefined => splitOption(word, '+');
 
 // A letter of an enabled short option; no `o` or `O` may precede it, because that letter then
 // belongs to the option's value.
