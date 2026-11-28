@@ -164,12 +164,12 @@ it('restores the earlier value when session creation rejects', async (context) =
   // createPiSession reads the first provider's model after it sets the variable.
   const realProvider = fauxProvider({ provider: 'tau-pi-session-test' });
 
-  const provider = {
-    provider: realProvider.provider,
+  const provider: FauxProviderHandle = {
+    ...realProvider,
     getModel: () => {
       throw new Error('model lookup failed');
     },
-  } as unknown as FauxProviderHandle;
+  };
 
   await expect(
     createBoundSession(onTestFinished, { cwd: directory, agentDirectory, providers: [provider] }),
