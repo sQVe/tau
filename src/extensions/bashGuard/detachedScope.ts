@@ -1,5 +1,5 @@
 import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
-import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis.js';
+import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis/wrapperAnalysis.js';
 import {
   isDescriptor,
   isDevNull,

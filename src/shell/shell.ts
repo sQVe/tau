@@ -1,4 +1,4 @@
-import { afterLeadingWords } from '../wrapperAnalysis.js';
+import { afterLeadingWords } from '../wrapperAnalysis/wrapperAnalysis.js';
 import { readHeredocBody } from './shellHeredoc.js';
 import type { HeredocDelimiter, HeredocOperator } from './shellHeredoc.js';
 import { ShellIdentifiers } from './shellIdentifiers.js';

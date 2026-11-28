@@ -1,6 +1,6 @@
 import { parseShell } from '../../shell/shell.js';
 import { shellScriptOf } from '../../shell/shellScript.js';
-import { commandNameOf, commandWords } from '../../wrapperAnalysis.js';
+import { commandNameOf, commandWords } from '../../wrapperAnalysis/wrapperAnalysis.js';
 
 const typingSubcommands = new Set(['keys', 'send']);
 const helpOptions = new Set(['--help', '-h']);
