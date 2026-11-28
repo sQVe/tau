@@ -16,7 +16,7 @@ import type { Static, TSchema } from 'typebox';
 import { Value } from 'typebox/value';
 
 import { isMissingFile } from './errors.ts';
-import { describeSchemaProblem, isRecord, newerRecordVersion } from './schema.ts';
+import { describeSchemaProblem, isRecord, newerRecordVersion } from './schema/schema.ts';
 import { isSymlink } from './tauDirectory.ts';
 
 export interface VersionedRecordOptions<Schema extends TSchema> {

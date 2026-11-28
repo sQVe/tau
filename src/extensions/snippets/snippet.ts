@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { parseFrontmatter } from '@earendil-works/pi-coding-agent';
 
 import { errorMessage } from '../../errors.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 
 export interface Snippet {
   /** Markdown filename without `.md`, such as `ask-questions`. Listed as `#ask-questions`. */

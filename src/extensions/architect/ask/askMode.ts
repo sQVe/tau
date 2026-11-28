@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { ExtensionAPI, ToolCallEvent, ToolResultEvent } from '@earendil-works/pi-coding-agent';
 
 import { appendSystemPrompt } from '../../../instructions/systemPrompt.js';
-import { isRecord } from '../../../schema.js';
+import { isRecord } from '../../../schema/schema.js';
 import { isQueuedHandover } from '../queuedHandover.js';
 import { readAskRecordAt, updateHiddenAskRecordAt } from '../record.js';
 import type { AskRecord } from '../record.js';

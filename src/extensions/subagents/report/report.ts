@@ -8,7 +8,7 @@ import type { Static } from 'typebox';
 import { errorMessage } from '../../../errors.js';
 import { label } from '../../../hc/hc.js';
 import type { HcRuntime } from '../../../hc/hc.js';
-import { stringEnum } from '../../../schema.js';
+import { stringEnum } from '../../../schema/schema.js';
 import { saveReport } from '../assignment.js';
 import type { Assignment, SavedReport } from '../assignment.js';
 import { blockerKinds, decideIncompleteReport } from '../incompleteReport.js';

@@ -1,6 +1,6 @@
 import type { ToolResultEvent } from '@earendil-works/pi-coding-agent';
 
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 
 export interface FinalHandoverResult {
   status: 'queued' | 'unknown';

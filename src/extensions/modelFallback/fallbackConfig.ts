@@ -2,8 +2,8 @@ import { readUserOnlyKey } from '../../config/config.js';
 import type { ConfigFile, ConfigLocation } from '../../config/config.js';
 import { parseModelReference } from '../../config/models.js';
 import { errorMessage } from '../../errors.js';
-import { findUnknownKeys, isRecord } from '../../schema.js';
-import type { KnownKeys } from '../../schema.js';
+import { findUnknownKeys, isRecord } from '../../schema/schema.js';
+import type { KnownKeys } from '../../schema/schema.js';
 
 export interface FallbackModel {
   name: string;

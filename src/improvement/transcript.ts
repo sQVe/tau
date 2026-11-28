@@ -1,7 +1,7 @@
 import { Type } from 'typebox';
 import type { Static } from 'typebox';
 
-import { isRecord, text } from '../schema.ts';
+import { isRecord, text } from '../schema/schema.ts';
 import { assistantCalls } from '../sessionMessage/sessionMessage.ts';
 
 export type Entry = Record<string, unknown>;

@@ -6,8 +6,8 @@ import { Value } from 'typebox/value';
 
 import { openPastAnswerSchema, shadowVariantSchema } from '../judgeSchema.ts';
 import type { PastAnswer, ShadowVariant } from '../judgeSchema.ts';
-import { anyItem } from '../schema.ts';
-import type { KnownKeys } from '../schema.ts';
+import { anyItem } from '../schema/schema.ts';
+import type { KnownKeys } from '../schema/schema.ts';
 import { readUserOnlyKey, warnUnknownKeys } from './config.ts';
 import type { ConfigLocation, ConfigWarnings } from './config.ts';
 import { parseModelReference } from './models.ts';

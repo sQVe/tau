@@ -4,7 +4,7 @@ import { notifyOnce } from '../../config/config.js';
 import { errorMessage } from '../../errors.js';
 import { get, ls } from '../../hc/hc.js';
 import type { HcRuntime, HcTerminal } from '../../hc/hc.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { createWake } from '../../wake/wake.js';
 import { readAssignment } from './assignment.js';
 import type { Assignment, SavedQuestion } from './assignment.js';

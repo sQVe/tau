@@ -1,4 +1,4 @@
-import { isRecord, text } from '../schema.ts';
+import { isRecord, text } from '../schema/schema.ts';
 
 export interface WorkerTask {
   taskId: string;

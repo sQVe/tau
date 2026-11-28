@@ -3,7 +3,7 @@ import { wrapTextWithAnsi } from '@earendil-works/pi-tui';
 import type { AutocompleteItem, Component, EditorComponent } from '@earendil-works/pi-tui';
 
 import { bottomBorder, boxFrameWidth, boxLine, topBorder } from '../../dialog/box.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { snippetForItem } from './autocomplete.js';
 import type { Snippet } from './snippet.js';
 

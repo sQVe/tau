@@ -11,7 +11,7 @@ import type { Repository } from '../../../github/github.js';
 import { formatRepository } from '../../../github/repositoryTargetDecisions.js';
 import { checkProse } from '../../../prose.js';
 import type { ProseRule } from '../../../prose.js';
-import { describeSchemaProblem } from '../../../schema.js';
+import { describeSchemaProblem } from '../../../schema/schema.js';
 import { climbsOut, existingEntry, rejectLinkedFile } from '../../../tauDirectory.js';
 import {
   bodyFileName,

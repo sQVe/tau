@@ -1,6 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
 
-import { isRecord } from '../../../schema.js';
+import { isRecord } from '../../../schema/schema.js';
 import { capMessage, maximumFailures } from './constants.js';
 import { matchesAnyRequestedName, nameSeparator } from './testNames.js';
 import type { RunnerResult, RunTestsInput, TestFailure, TestResult } from './types.js';

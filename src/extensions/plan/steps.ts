@@ -2,7 +2,7 @@ import { Type } from 'typebox';
 import type { Static } from 'typebox';
 import { Value } from 'typebox/value';
 
-import { isRecord, newerRecordVersion, stringEnum } from '../../schema.js';
+import { isRecord, newerRecordVersion, stringEnum } from '../../schema/schema.js';
 
 type CheckedSteps = { kind: 'accepted' } | { kind: 'refused'; reason: string };
 

@@ -4,7 +4,7 @@ import { Value } from 'typebox/value';
 
 import { parseJson } from '../command.js';
 import { errorMessage } from '../errors.js';
-import { describeSchemaProblem, isRecord } from '../schema.js';
+import { describeSchemaProblem, isRecord } from '../schema/schema.js';
 
 export const isAbortError = (error: unknown): boolean =>
   error instanceof Error && error.name === 'AbortError';

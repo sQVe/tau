@@ -1,5 +1,5 @@
-import { isRecord } from '../schema.js';
-import type { KnownKeys } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
+import type { KnownKeys } from '../schema/schema.js';
 import {
   readTauConfig,
   requireKnownKey,

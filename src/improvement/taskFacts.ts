@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path';
 
-import { isRecord, text } from '../schema.ts';
+import { isRecord, text } from '../schema/schema.ts';
 import type { CallResult, ToolCall } from './transcript.ts';
 
 interface FactPlace {

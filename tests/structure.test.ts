@@ -295,7 +295,7 @@ it('refuses reads and effects in a pure module but allows types and other pure m
     Array.from({ length: 18 }, (_, index) => index + 1),
   );
 
-  expect(impurities('src/schema.ts', schemaLibrary, registry)).toEqual([]);
+  expect(impurities('src/schema/schema.ts', schemaLibrary, registry)).toEqual([]);
 });
 
 it('keeps src/ free of one-file folders and folder modules without an entry', () => {

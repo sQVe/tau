@@ -7,7 +7,7 @@ import { Value } from 'typebox/value';
 
 import { readTauConfig, requireKnownKey, warnUnknownKeys } from '../../config/config.js';
 import type { ConfigFile, ConfigLocation, ConfigWarnings } from '../../config/config.js';
-import type { KnownKeys } from '../../schema.js';
+import type { KnownKeys } from '../../schema/schema.js';
 import { mergeConfigLayers } from './configLayers.js';
 import type { ConfigLayer, MergedTddConfig } from './configLayers.js';
 import { fileRoles } from './fileRoles.js';

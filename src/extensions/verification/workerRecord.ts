@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { defineTool } from '@earendil-works/pi-coding-agent';
 
-import { strictToolRegistration } from '../../schema.js';
+import { strictToolRegistration } from '../../schema/schema.js';
 import { recordItem } from './itemWrite.js';
 import { recordParameters } from './recordParameters.js';
 

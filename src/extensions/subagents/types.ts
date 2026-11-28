@@ -4,7 +4,7 @@ import type { Static } from 'typebox';
 import { modelReferencePattern } from '../../config/models.js';
 import { instructionSetNames } from '../../instructions/instructions.js';
 import type { InstructionSetName } from '../../instructions/instructions.js';
-import { stringEnum } from '../../schema.js';
+import { stringEnum } from '../../schema/schema.js';
 
 export interface Profile {
   name: string;

@@ -1,6 +1,6 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 
-import { isRecord, text } from '../schema.ts';
+import { isRecord, text } from '../schema/schema.ts';
 
 export interface CalledTool {
   callId: string;

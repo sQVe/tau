@@ -23,7 +23,7 @@ import {
   savedReport,
 } from '../../../tests/deliveryManager.js';
 import { resolvePropertySeed } from '../../../tests/propertySeedHarness.ts';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import type { Assignment, SavedQuestion } from './assignment.js';
 import { createWorkerDelivery } from './workerDelivery.js';
 import type { WorkerChildRead, WorkerDelivery } from './workerDelivery.js';

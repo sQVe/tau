@@ -9,7 +9,7 @@ import { errorMessage } from '../../errors.js';
 import { holdFileLock, readLiveLockHolder } from '../../fileLock/fileLock.js';
 import type { LiveLockHolder } from '../../fileLock/fileLock.js';
 import { currentTerminalAddress } from '../../hc/hc.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { describeSessionHolder, sessionLockPath } from '../../sessionLock/sessionLock.js';
 import { decideResume, decideShutdown, decideStart, needsResumeCheck } from './lockDecision.js';
 import type { ResumeHolderFact, StartFacts } from './lockDecision.js';

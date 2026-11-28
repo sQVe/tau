@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 import { errorMessage } from '../errors.js';
-import { isRecord } from '../schema.js';
+import { isRecord } from '../schema/schema.js';
 import { streamKillGraceMilliseconds } from './connect.js';
 import { isAbortError, matchParsedReply, requestLine } from './replies.js';
 

@@ -1,6 +1,6 @@
 import { copyKey } from '../src/improvement/transcript.ts';
 import type { WorkerTask } from '../src/improvement/workerRecord.ts';
-import { isRecord, text } from '../src/schema.ts';
+import { isRecord, text } from '../src/schema/schema.ts';
 
 export type Side = 'parent' | 'worker';
 

@@ -6,7 +6,7 @@ import type { CommandRuntime } from '../../command.js';
 import { runOutcome } from '../../github/github.js';
 import type { Repository } from '../../github/github.js';
 import { formatRepository } from '../../github/repositoryTargetDecisions.js';
-import { describeSchemaProblem } from '../../schema.js';
+import { describeSchemaProblem } from '../../schema/schema.js';
 import {
   boundChecks,
   checkListEvidence,

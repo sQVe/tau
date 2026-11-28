@@ -576,7 +576,7 @@ public = ["src/role/roleGuidelines.ts", "src/role/roleTools.ts"]
 imports = ["schema"]
 
 [modules.schema]
-entry = "src/schema.ts"
+entry = "src/schema/schema.ts"
 public = []
 imports = []
 

@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 
 import type { MergedPullRequest } from '../github/mergedPullRequest.js';
-import { text } from '../schema.ts';
+import { text } from '../schema/schema.ts';
 import {
   countTaskFacts,
   extractTaskEvidence,

@@ -11,7 +11,7 @@ import { errorMessage, hasErrorCode, isMissingFile } from '../../errors.js';
 import { withFileLock } from '../../fileLock/fileLock.js';
 import { isUuid } from '../../inbox/inbox.js';
 import { parseVersionedRecord, readVersionedRecord, writeRecord } from '../../record.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import { ensureTauDirectory, existingEntry } from '../../tauDirectory.js';
 import { askTransition } from './ask/askDecision.js';
 

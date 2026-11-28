@@ -7,7 +7,7 @@ import { Value } from 'typebox/value';
 
 import { isMissingFile, toError } from '../../errors.js';
 import { readVersionedRecord, writeRecord } from '../../record.js';
-import { describeSchemaProblem } from '../../schema.js';
+import { describeSchemaProblem } from '../../schema/schema.js';
 
 export interface DraftLookup {
   name: string;

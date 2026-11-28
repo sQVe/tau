@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import { temporaryDirectory } from '../../tests/temporaryDirectoryHarness.js';
-import type { KnownKeys } from '../schema.js';
+import type { KnownKeys } from '../schema/schema.js';
 import type { ConfigWarnings } from './config.js';
 import { readRepositorySection } from './repositorySection.js';
 

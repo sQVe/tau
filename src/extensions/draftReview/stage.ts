@@ -6,7 +6,7 @@ import { Type } from 'typebox';
 
 import { isMissingFile } from '../../errors.js';
 import { parseVersionedRecord, savedVersion, writeRecord } from '../../record.js';
-import { isRecord } from '../../schema.js';
+import { isRecord } from '../../schema/schema.js';
 import {
   climbsOut,
   createFreshTauDirectory,
