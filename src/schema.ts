@@ -469,10 +469,17 @@ const isProbeTool = (value: unknown): value is ProbeTool => {
 const isProbeCall = (value: unknown): value is (tool: unknown) => unknown =>
   typeof value === 'function';
 
+// Assigning probe.reached in probeOutcome makes the linter treat later reads as always false.
+const resetProbe = (probe: InstallProbe): void => {
+  probe.reached = false;
+};
+
 const probeOutcome = (readBack: unknown, probe: InstallProbe): ProbeOutcome => {
   if (!isProbeCall(readBack)) {
     return 'unconfirmed';
   }
+
+  resetProbe(probe);
 
   let result: unknown;
 
@@ -610,8 +617,6 @@ const stillInstalled = (installed: InstalledWrapper | undefined, pi: ExtensionAP
   if (installed.stable) {
     return current === installed.wrapper;
   }
-
-  installed.probe.reached = false;
 
   return probeOutcome(current, installed.probe) === 'reached';
 };
