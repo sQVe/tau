@@ -194,11 +194,11 @@ export const seedSession = (seed: PiSessionSeed): void => {
   });
 };
 
-export const assignmentDirectory = (assignmentId: string, agentDirectory = getAgentDir()): string =>
-  join(agentDirectory, 'tau', checkoutFolder, 'assignments', assignmentId);
+export const assignmentDirectory = (assignmentId: string): string =>
+  join(getAgentDir(), 'tau', checkoutFolder, 'assignments', assignmentId);
 
-export const assignmentPath = (assignmentId: string, agentDirectory = getAgentDir()): string =>
-  join(assignmentDirectory(assignmentId, agentDirectory), assignmentFileName);
+export const assignmentPath = (assignmentId: string): string =>
+  join(assignmentDirectory(assignmentId), assignmentFileName);
 
 export const readAssignment = async (path: string): Promise<Assignment | undefined> => {
   const record = await readVersionedRecord(path, {
@@ -252,15 +252,12 @@ const checkAssignment = (path: string, assignment: Assignment): void => {
 
 // Creates the folder and the session file before the assignment file, so a saved assignment always
 // has its session.
-export const writeAssignment = async (
-  assignment: Assignment,
-  agentDirectory = getAgentDir(),
-): Promise<void> => {
-  const path = assignmentPath(assignment.assignmentId, agentDirectory);
+export const writeAssignment = async (assignment: Assignment): Promise<void> => {
+  const path = assignmentPath(assignment.assignmentId);
 
   checkAssignment(path, assignment);
 
-  const directory = assignmentDirectory(assignment.assignmentId, agentDirectory);
+  const directory = assignmentDirectory(assignment.assignmentId);
   const sessionFile = join(directory, `${assignment.session.id}.jsonl`);
 
   if (assignment.session.file !== sessionFile) {

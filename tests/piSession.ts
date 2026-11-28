@@ -102,71 +102,76 @@ export const shutdownSession = async (session: AgentSession): Promise<void> => {
   }
 };
 
+const buildSession = async (options: PiSessionOptions): Promise<PiSession> => {
+  const { cwd, agentDirectory, providers } = options;
+
+  const settingsManager = SettingsManager.inMemory(
+    options.settings ?? { compaction: { enabled: false } },
+  );
+
+  if (options.trusted === true) {
+    settingsManager.setProjectTrusted(true);
+  }
+
+  const loader = new DefaultResourceLoader({
+    cwd,
+    agentDir: agentDirectory,
+    settingsManager,
+    additionalExtensionPaths: options.extensionPaths ?? [],
+    additionalSkillPaths: options.skillPaths ?? [],
+    extensionFactories: options.extensionFactories ?? [],
+    noExtensions: true,
+    noSkills: true,
+    noPromptTemplates: true,
+    noThemes: true,
+  });
+
+  await loader.reload();
+
+  const modelRuntime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsStore: new InMemoryModelsStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+
+  for (const provider of providers) {
+    modelRuntime.registerNativeProvider(provider.provider);
+  }
+
+  const { session, extensionsResult } = await createAgentSession({
+    cwd,
+    agentDir: agentDirectory,
+    modelRuntime,
+    model: providers[0].getModel(),
+    resourceLoader: loader,
+    sessionManager: options.sessionManager ?? SessionManager.inMemory(cwd),
+    settingsManager,
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
+    ...(options.sessionStartEvent === undefined
+      ? {}
+      : { sessionStartEvent: options.sessionStartEvent }),
+  });
+
+  return { session, extensionsResult };
+};
+
 // A real Pi session on faux providers that loads only the named extensions and skills. The caller
 // binds extensions, because the UI context differs per test.
 export const createPiSession = async (
   registerCleanup: TestContext['onTestFinished'],
   options: PiSessionOptions,
 ): Promise<PiSession> => {
-  const { cwd, agentDirectory, providers } = options;
   const previousAgentDirectory = process.env.PI_CODING_AGENT_DIR;
 
   // Pi's getAgentDir() reads this variable, so extensions see the same directory the loader and
   // session use instead of the developer's own agent directory.
-  process.env.PI_CODING_AGENT_DIR = agentDirectory;
+  process.env.PI_CODING_AGENT_DIR = options.agentDirectory;
 
   let created: PiSession;
 
   try {
-    const settingsManager = SettingsManager.inMemory(
-      options.settings ?? { compaction: { enabled: false } },
-    );
-
-    if (options.trusted === true) {
-      settingsManager.setProjectTrusted(true);
-    }
-
-    const loader = new DefaultResourceLoader({
-      cwd,
-      agentDir: agentDirectory,
-      settingsManager,
-      additionalExtensionPaths: options.extensionPaths ?? [],
-      additionalSkillPaths: options.skillPaths ?? [],
-      extensionFactories: options.extensionFactories ?? [],
-      noExtensions: true,
-      noSkills: true,
-      noPromptTemplates: true,
-      noThemes: true,
-    });
-
-    await loader.reload();
-
-    const modelRuntime = await ModelRuntime.create({
-      credentials: new InMemoryCredentialStore(),
-      modelsStore: new InMemoryModelsStore(),
-      modelsPath: null,
-      refreshOnCreate: false,
-    });
-
-    for (const provider of providers) {
-      modelRuntime.registerNativeProvider(provider.provider);
-    }
-
-    const { session, extensionsResult } = await createAgentSession({
-      cwd,
-      agentDir: agentDirectory,
-      modelRuntime,
-      model: providers[0].getModel(),
-      resourceLoader: loader,
-      sessionManager: options.sessionManager ?? SessionManager.inMemory(cwd),
-      settingsManager,
-      ...(options.tools === undefined ? {} : { tools: options.tools }),
-      ...(options.sessionStartEvent === undefined
-        ? {}
-        : { sessionStartEvent: options.sessionStartEvent }),
-    });
-
-    created = { session, extensionsResult };
+    created = await buildSession(options);
   } catch (error) {
     writeAgentDirectory(previousAgentDirectory);
 
@@ -174,7 +179,7 @@ export const createPiSession = async (
   }
 
   agentDirectoryOwners.set(created.session, {
-    agentDirectory,
+    agentDirectory: options.agentDirectory,
     previous: previousAgentDirectory,
   });
 
