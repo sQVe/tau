@@ -39,7 +39,6 @@ it('writes nothing after a real session shutdown returns', async ({ onTestFinish
   const gate = fixture.gateMergedList();
 
   fixture.writeSession('manager.jsonl', `${sessionHeader(fixture.repository)}\n`);
-  vi.stubEnv('PI_CODING_AGENT_DIR', fixture.agentDirectory);
 
   const runSweep: SweepRunner = (options) => fixture.run({ ...options, exec: fixture.fake.exec });
 

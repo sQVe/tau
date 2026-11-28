@@ -16,10 +16,11 @@ const webToolNames = ['fetch_content', 'get_search_content', 'web_search'];
 const registerSuiteCleanup = suiteCleanup();
 
 let extensionPaths: string[];
+let configDirectory: string;
 
 beforeAll(() => {
   const fixtureDirectory = temporaryDirectory(registerSuiteCleanup, 'tau-web-config-');
-  const configDirectory = join(fixtureDirectory, 'config');
+  configDirectory = join(fixtureDirectory, 'config');
 
   mkdirSync(configDirectory, { recursive: true });
   isolateWebAccessConfig(configDirectory, registerSuiteCleanup);
@@ -44,7 +45,7 @@ it('keeps the scout profile web tools active from the first turn', async ({ onTe
 
   const { session } = await createBoundSession(onTestFinished, {
     cwd: directory,
-    agentDirectory: join(directory, 'agent'),
+    agentDirectory: configDirectory,
     providers: [fauxProvider()],
     tools: scout.tools,
     extensionPaths,
@@ -64,7 +65,7 @@ it('lets a parent session enable the hidden web tools with web_enable', async ({
 
   const { session } = await createBoundSession(onTestFinished, {
     cwd: directory,
-    agentDirectory: join(directory, 'agent'),
+    agentDirectory: configDirectory,
     providers: [provider],
     extensionPaths,
   });

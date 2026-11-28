@@ -45,12 +45,6 @@ const startSession = async (
   const directory = temporaryDirectory(onTestFinished, 'tau-session-lock-');
   const agentDirectory = join(directory, 'agent');
 
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDirectory);
-
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-
   const sessionFile = seedSavedSession(directory);
   const sessionBytes = readFileSync(sessionFile, 'utf8');
 

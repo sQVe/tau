@@ -50,6 +50,11 @@ export const createPiSession = async (
   options: PiSessionOptions,
 ): Promise<PiSession> => {
   const { cwd, agentDirectory, providers } = options;
+  const previousAgentDirectory = process.env.PI_CODING_AGENT_DIR;
+
+  // Pi's getAgentDir() reads this variable, so extensions see the same directory the loader and
+  // session use instead of the developer's own agent directory.
+  process.env.PI_CODING_AGENT_DIR = agentDirectory;
 
   const settingsManager = SettingsManager.inMemory(
     options.settings ?? { compaction: { enabled: false } },
@@ -101,6 +106,12 @@ export const createPiSession = async (
 
   registerCleanup(async () => {
     await shutdownSession(session);
+
+    if (previousAgentDirectory === undefined) {
+      delete process.env.PI_CODING_AGENT_DIR;
+    } else {
+      process.env.PI_CODING_AGENT_DIR = previousAgentDirectory;
+    }
   });
 
   return { session, extensionsResult };

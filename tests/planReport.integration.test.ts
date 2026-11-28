@@ -52,7 +52,6 @@ const setup = async (plan: PlanStep[] | undefined) => {
   vi.stubEnv('HC_FAKE_LOG', log);
   vi.stubEnv('HC_FAKE_REPLIES', replies);
   vi.stubEnv('PATH', `${bin}:${process.env.PATH ?? ''}`);
-  vi.stubEnv('PI_CODING_AGENT_DIR', directory);
 
   onTestFinished(() => {
     vi.unstubAllEnvs();
