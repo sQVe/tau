@@ -77,6 +77,21 @@ it('reads the script after an option terminator that never names the script', ()
   expect(scriptOf(['bash', '-c', '--'])).toBeUndefined();
 });
 
+it('runs nothing for a shell that reads its script from standard input', () => {
+  expect(shellScriptOf(['bash', '-s', 'foo'])).toEqual({ kind: 'none' });
+  expect(shellScriptOf(['bash', '-s', '--', 'foo'])).toEqual({ kind: 'none' });
+  expect(shellScriptOf(['bash', '-s', '-', 'foo'])).toEqual({ kind: 'none' });
+});
+
+it('reads the -c script of a shell that also reads standard input', () => {
+  expect(shellScriptOf(['bash', '-s', '-c', 'cmd', 'foo'])).toEqual({
+    kind: 'script',
+    script: 'cmd',
+  });
+
+  expect(shellScriptOf(['bash', '-sc', 'cmd'])).toEqual({ kind: 'script', script: 'cmd' });
+});
+
 it('reads a lone dash as the end of the shell options', () => {
   expect(shellScriptOf(['bash', '-'])).toEqual({ kind: 'none' });
   expect(shellScriptOf(['bash', '-', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });

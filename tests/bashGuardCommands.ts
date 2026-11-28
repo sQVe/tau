@@ -1,5 +1,6 @@
 import {
   blockReason,
+  scriptFileReason,
   unparseableReason,
   unreadableReason,
   unverifiableReason,
@@ -28,6 +29,7 @@ export const blockedOutputReason = (value: unknown): string | undefined => {
     blockReason,
     unreadableReason,
     unparseableReason,
+    scriptFileReason,
     unverifiableReason,
   ]);
 

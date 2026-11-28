@@ -250,6 +250,21 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: true,
   },
   {
+    name: 'a foreground shell that runs a script file it cannot inspect',
+    command: 'bash script.sh',
+    blocked: true,
+  },
+  {
+    name: 'a nested foreground shell that runs a script file it cannot inspect',
+    command: "bash -c 'bash script.sh'",
+    blocked: true,
+  },
+  {
+    name: 'a foreground shell script file whose output goes to a log',
+    command: 'bash script.sh > /tmp/x.log 2>&1',
+    blocked: true,
+  },
+  {
     name: 'a detached shell whose heredoc is not the script because a file operand wins',
     command: "bash script.sh <<'EOF' &\nnohup app > /tmp/x.log 2>&1\nEOF",
     blocked: true,
@@ -560,6 +575,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
   {
     name: 'a command lookup of a shell',
     command: "command -v sh -c 'cmd 2>/dev/null' &",
+    blocked: false,
+  },
+  {
+    name: 'a command lookup of an env split value that depends on the environment',
+    command: `command -v env -S \${SHELL} 2>/dev/null`,
     blocked: false,
   },
   {

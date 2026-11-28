@@ -15,6 +15,10 @@ describe('detachesProcess', () => {
   it('fails closed on an env split value that depends on the environment', () => {
     expect(detachesProcess(['env', '-S', `\${X}`])).toBe(true);
   });
+
+  it('runs nothing for a lookup before an env split value that depends on the environment', () => {
+    expect(detachesProcess(['command', '-v', 'env', '-S', `\${SHELL}`])).toBe(false);
+  });
 });
 
 describe('commandWords', () => {

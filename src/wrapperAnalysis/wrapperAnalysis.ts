@@ -426,12 +426,18 @@ const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
 // closed.
 export const detachesProcess = (words: readonly string[]): boolean => {
   const expanded = withEnvSplitStrings(words);
+  const { lookup, wrappers } = commandStart(expanded.words);
+
+  // A lookup names a command instead of running it, so an unreadable value after it runs nothing.
+  if (lookup) {
+    return false;
+  }
 
   if (expanded.unreadable) {
     return true;
   }
 
-  return commandStart(expanded.words).wrappers.some(({ name, index }) => {
+  return wrappers.some(({ name, index }) => {
     if (name !== 'setsid') {
       return false;
     }
