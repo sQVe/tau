@@ -1,5 +1,29 @@
 # tau
 
+## 1.6.6
+
+### Patch Changes
+
+- [#864](https://github.com/sQVe/tau/pull/864)
+  [`ffdc120`](https://github.com/sQVe/tau/commit/ffdc120614a7f5e644670156dfcaa072e540d1d8) Thanks
+  [@sQVe](https://github.com/sQVe)! - Make `PiLaunchResult` a union of completed,
+  started-unverified, and failed launches, so a caller cannot read a field the outcome does not
+  carry. The launch behaviour does not change.
+
+- [#867](https://github.com/sQVe/tau/pull/867)
+  [`c39e13f`](https://github.com/sQVe/tau/commit/c39e13ffbb54c9e5308828bbd7a25e057cdf299a) Thanks
+  [@sQVe](https://github.com/sQVe)! - Move the strict tool registration wrapper into
+  `src/schema/strictToolRegistration.ts` and the shared schema helpers into `src/schema/schema.ts`.
+  Import paths change, and the tool registration behaviour does not.
+
+- [#863](https://github.com/sQVe/tau/pull/863)
+  [`b3c4092`](https://github.com/sQVe/tau/commit/b3c4092df6e76683df67ea93ea76a138930caecc) Thanks
+  [@sQVe](https://github.com/sQVe)! - Remove a worker scratch folder or package snapshot that holds
+  read-only files or directories. When the first removal is denied, the sweep makes the owned
+  directories writable and retries the removal. The repair does not change file modes. A folder that
+  holds a mount point is refused, and a folder it still cannot remove is reported once per Pi
+  session with the folder path and the next safe step.
+
 ## 1.6.5
 
 ### Patch Changes
