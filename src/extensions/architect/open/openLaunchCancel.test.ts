@@ -109,13 +109,13 @@ it('reports a launch result failure that races with an abort', async ({
     controller.abort(new Error('cancelled during the launch'));
 
     return {
+      kind: 'failed',
       exitCode: 1,
       killed: false,
       timedOut: false,
       aborted: false,
       reply: undefined,
       terminal: undefined,
-      model: undefined,
       error: launchError,
     };
   });

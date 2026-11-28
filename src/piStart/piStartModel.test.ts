@@ -462,7 +462,10 @@ it('a launch returns the model its terminal runs', async () => {
     { ...launchRequest(root, readerFor(fake, root)), model: 'a/architect' },
   );
 
-  expect(result.model).toBe('a/architect');
+  const model = result.kind === 'completed' ? result.model : undefined;
+
+  expect(result).toMatchObject({ kind: 'completed' });
+  expect(model).toBe('a/architect');
 });
 
 it('a launch returns a readback mismatch as its error', async () => {
@@ -474,11 +477,12 @@ it('a launch returns a readback mismatch as its error', async () => {
     { ...launchRequest(root, readerFor(fake, root)), model: 'other/model' },
   );
 
-  expect(result.terminal).toBe('t-new');
-  expect(result.model).toBeUndefined();
-  expect(result.error).toBeInstanceOf(Error);
-  expect((result.error as Error).message).toContain('other/model');
-  expect((result.error as Error).message).toContain('hc kill t-new');
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(result).toMatchObject({ kind: 'startedUnverified', terminal: 't-new' });
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toContain('other/model');
+  expect((error as Error).message).toContain('hc kill t-new');
 });
 
 it('a right-of launch returns the model its terminal runs', async () => {
@@ -494,7 +498,10 @@ it('a right-of launch returns the model its terminal runs', async () => {
     { ...paneRequest(root, readerFor(fake, root)), model: 'a/architect' },
   );
 
-  expect(result.model).toBe('a/architect');
+  const model = result.kind === 'completed' ? result.model : undefined;
+
+  expect(result).toMatchObject({ kind: 'completed' });
+  expect(model).toBe('a/architect');
 });
 
 it('a start reports the model when its terminal shows the Pi foreground late', async () => {

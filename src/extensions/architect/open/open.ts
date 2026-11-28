@@ -280,7 +280,7 @@ const launchFacts = (launch: PiLaunchResult): Parameters<typeof launchOutcomeDec
 });
 
 const launchFailure = (launch: PiLaunchResult): Error =>
-  launch.error instanceof Error
+  launch.kind !== 'completed' && launch.error instanceof Error
     ? launch.error
     : new Error('The architect launch failed before it reported a terminal.');
 
@@ -498,7 +498,7 @@ const applyLaunchOutcome = async (
   // A readback failure leaves a live terminal, and an adopted child keeps running. The caller must
   // still see the failure, so the outer catch completes the fence and reports it. An abort reports
   // the caller's cancellation error instead of the readback error.
-  if (started.error instanceof StartedTabError) {
+  if (started.kind !== 'completed' && started.error instanceof StartedTabError) {
     if (recognizedCancellation(request.hc.signal, started.error.cause)) {
       throw cancelledOpenError(request.hc.signal);
     }
@@ -565,7 +565,8 @@ export const openArchitect = async (
 
     await applyLaunchOutcome(request, fence, started);
 
-    const result = launchResult(prepared, started.model ?? 'unknown');
+    const model = started.kind === 'completed' ? started.model : 'unknown';
+    const result = launchResult(prepared, model);
 
     keptClaims.delete(request.root);
 
