@@ -1,14 +1,19 @@
 import { afterLeadingWords } from '../wrapperAnalysis.js';
-
-type ShellRedirectionOperator = '<' | '>' | '>>' | '>|' | '<>' | '>&' | '<&' | '&>' | '&>>' | '<<<';
+import { readHeredocBody } from './shellHeredoc.js';
+import type { HeredocDelimiter, HeredocOperator } from './shellHeredoc.js';
+import { ShellIdentifiers } from './shellIdentifiers.js';
+import { inputKind, isIoNumber, readRedirectionOperator } from './shellRedirection.js';
+import type {
+  PendingRedirection,
+  ShellInputKind,
+  ShellRedirectionOperator,
+} from './shellRedirection.js';
 
 export interface ShellRedirection {
   fileDescriptor: number | undefined;
   operator: ShellRedirectionOperator;
   target: string;
 }
-
-type ShellInputKind = 'file' | 'duplicate' | 'heredoc' | 'hereString';
 
 export interface ShellInput {
   // The file descriptor word before the operator, or undefined for standard input.
@@ -52,11 +57,9 @@ export interface ShellCommand {
   redirections: ShellRedirection[];
 }
 
-interface PendingHeredoc {
+interface PendingHeredoc extends HeredocDelimiter {
   command: ShellCommand;
-  delimiter: string;
   expands: boolean;
-  stripsTabs: boolean;
 }
 
 interface PipelineElement {
@@ -81,15 +84,9 @@ interface ListState {
   word: string | undefined;
   wordQuoted: boolean;
   wordCommandStart: number;
-  heredocOperator: { stripsTabs: boolean; descriptor: string | undefined } | undefined;
+  heredocOperator: HeredocOperator | undefined;
   redirectionTarget: boolean;
-  pendingRedirection:
-    | {
-        fileDescriptor: number | undefined;
-        descriptor: string | undefined;
-        operator: ShellRedirectionOperator;
-      }
-    | undefined;
+  pendingRedirection: PendingRedirection | undefined;
   // The file descriptor word that preceded the pending redirection.
   redirectionDescriptor: string | undefined;
   depth: number;
@@ -124,8 +121,6 @@ const multiCharacterSeparators = new Set(['&&', '||', '|&']);
 const caseTerminatorLength = 2;
 const caseFallthroughLength = 3;
 const listContinuationOperators = new Set(['&&', '||', '|&', '|']);
-const longestRedirection = '<<<';
-const doubledRedirectionOperators = ['<>', '<&', '>>', '>&', '>|'] as const;
 
 const separatorLength = (character: string, next: string): number =>
   multiCharacterSeparators.has(character + next) ? 2 : 1;
@@ -169,38 +164,6 @@ const continuesListAfter = (operator: string): boolean => listContinuationOperat
 
 const endsListUnit = (character: string, isBackground: boolean): boolean =>
   isBackground || character === ';' || character === '\n';
-
-// A digit word touching `<` or `>` is a file descriptor. Quoting makes it an ordinary word.
-const isDigitWord = (word: string): boolean => /^\d+$/u.test(word);
-
-const isIoNumber = (word: string, wordQuoted: boolean, redirectionFollows: boolean) =>
-  redirectionFollows && !wordQuoted && isDigitWord(word);
-
-// `n>&m` copies descriptor m onto descriptor n, which can carry an input descriptor onward. The
-// bare `>&word` form is output only.
-const inputKind = (
-  operator: ShellRedirectionOperator,
-  descriptor: string | undefined,
-  target: string,
-): ShellInputKind | undefined => {
-  if (operator === '<' || operator === '<>') {
-    return 'file';
-  }
-
-  if (operator === '<&') {
-    return 'duplicate';
-  }
-
-  if (operator === '<<<') {
-    return 'hereString';
-  }
-
-  if (operator === '>&' && descriptor !== undefined && isDigitWord(target)) {
-    return 'duplicate';
-  }
-
-  return undefined;
-};
 
 // Source that bash itself refuses to run. Any other failure is a defect in the parser, not a
 // property of the source, so it must reach the caller.
@@ -314,10 +277,7 @@ class ShellParser {
   // Commands spliced in while an outer element's words were parsed. They do not belong to the
   // element's own source text, so its pipe target must not reach them.
   private readonly splicedCommands = new Set<ShellCommand>();
-  private shellId: string;
-  private childShells = 0;
-  private scope: string;
-  private childScopes = 0;
+  private readonly identifiers: ShellIdentifiers;
   private nestingDepth: number;
 
   constructor(source: string, shellId = '0', scope = '', nestingDepth = 0) {
@@ -326,29 +286,8 @@ class ShellParser {
     }
 
     this.source = source;
-    this.shellId = shellId;
-    this.scope = scope;
+    this.identifiers = new ShellIdentifiers(shellId, scope);
     this.nestingDepth = nestingDepth;
-  }
-
-  // Each substitution or expanding heredoc body runs in its own scope, named by its parent and an
-  // ordinal that is unique within the parse.
-  private nextChildScope(): string {
-    const ordinal = this.childScopes;
-
-    this.childScopes += 1;
-
-    return this.scope === '' ? String(ordinal) : `${this.scope}.${ordinal}`;
-  }
-
-  private childShellIdOf(parentShellId: string): string {
-    this.childShells += 1;
-
-    return `${parentShellId}.${this.childShells}`;
-  }
-
-  private childShellId(): string {
-    return this.childShellIdOf(this.shellId);
   }
 
   // A substitution runs in a child shell. The parser keeps its position, so only the commands it
@@ -360,15 +299,8 @@ class ShellParser {
       throw new ShellNestingError();
     }
 
-    const parentShellId = this.shellId;
-    const childShellId = this.childShellId();
-    const parentChildShells = this.childShells;
-    const parentScope = this.scope;
+    const frame = this.identifiers.enterSubshell();
     const firstCommand = this.commands.length;
-
-    this.shellId = childShellId;
-    this.childShells = 0;
-    this.scope = this.nextChildScope();
 
     try {
       parse();
@@ -377,9 +309,7 @@ class ShellParser {
         this.splicedCommands.add(command);
       }
     } finally {
-      this.shellId = parentShellId;
-      this.childShells = parentChildShells;
-      this.scope = parentScope;
+      this.identifiers.restore(frame);
       this.nestingDepth -= 1;
     }
   }
@@ -462,7 +392,9 @@ class ShellParser {
   private readRedirectionToken(state: ListState, character: string, next: string): boolean {
     if (character === '<' || character === '>') {
       this.finishWord(state, true);
-      const redirection = this.readRedirection();
+      const redirection = readRedirectionOperator(this.source, this.position);
+
+      this.position = redirection.end;
 
       if (state.pendingRedirection !== undefined) {
         state.redirectionDescriptor = undefined;
@@ -778,17 +710,17 @@ class ShellParser {
     }
 
     if (element.parentShellId === undefined) {
-      element.parentShellId = this.shellId;
+      element.parentShellId = this.identifiers.shellId;
 
-      const elementShellId = this.childShellIdOf(element.parentShellId);
+      const elementShellId = this.identifiers.childShellIdOf(element.parentShellId);
 
       for (const command of this.commands.slice(element.start)) {
-        this.moveUnderShell(command, elementShellId);
+        this.identifiers.moveUnderShell(command, elementShellId);
       }
     }
 
     element.start = commandIndex;
-    this.shellId = this.childShellIdOf(element.parentShellId);
+    this.identifiers.shellId = this.identifiers.childShellIdOf(element.parentShellId);
   }
 
   // An element that opens with `(` starts at the group's first command, not at the empty command
@@ -818,21 +750,11 @@ class ShellParser {
     }
 
     if (element.parentShellId !== undefined) {
-      this.shellId = element.parentShellId;
+      this.identifiers.shellId = element.parentShellId;
     }
 
     element.parentShellId = undefined;
     element.start = commandIndex;
-  }
-
-  // A command's id starts with the id of the shell that owns it, so replacing that prefix moves the
-  // command under a child shell.
-  private moveUnderShell(command: ShellCommand, shellId: string): void {
-    if (!command.shellId.startsWith(this.shellId)) {
-      throw new Error('a command does not belong to the shell that moves it');
-    }
-
-    command.shellId = `${shellId}${command.shellId.slice(this.shellId.length)}`;
   }
 
   // A trailing `&` backgrounds the whole pipeline or list unit, not only its last command. A
@@ -845,7 +767,7 @@ class ShellParser {
     const start = state.unitStarts.at(-1) ?? 0;
     const unit = this.commands.slice(start);
     const backgrounded = new Set(unit);
-    const unitShellId = this.childShellId();
+    const unitShellId = this.identifiers.childShellId();
 
     for (const command of unit) {
       const owner = this.heredocOwners.get(command);
@@ -855,7 +777,7 @@ class ShellParser {
       }
 
       command.background = true;
-      this.moveUnderShell(command, unitShellId);
+      this.identifiers.moveUnderShell(command, unitShellId);
     }
   }
 
@@ -869,7 +791,7 @@ class ShellParser {
     const element = state.elements.pop();
 
     if (element?.parentShellId !== undefined) {
-      this.shellId = element.parentShellId;
+      this.identifiers.shellId = element.parentShellId;
     }
 
     state.command.group = groupStart;
@@ -1080,10 +1002,10 @@ class ShellParser {
       inputs: [],
       heredocs: [],
       depth,
-      scope: this.scope,
+      scope: this.identifiers.scope,
       background: false,
       group: undefined,
-      shellId: this.shellId,
+      shellId: this.identifiers.shellId,
       pipeTarget: undefined,
       redirections: [],
     };
@@ -1219,8 +1141,8 @@ class ShellParser {
 
     const innerParser = new ShellParser(
       inner,
-      this.childShellId(),
-      this.nextChildScope(),
+      this.identifiers.childShellId(),
+      this.identifiers.nextChildScope(),
       this.nestingDepth + 1,
     );
 
@@ -1248,45 +1170,18 @@ class ShellParser {
     this.position = end === -1 ? this.source.length : end;
   }
 
-  // Consume one redirection operator. A heredoc never reaches `redirections`, so its operator stays
-  // out of `ShellRedirectionOperator`.
-  private readRedirection():
-    | { kind: 'heredoc'; stripsTabs: boolean }
-    | { kind: 'redirection'; operator: ShellRedirectionOperator } {
-    const rest = this.source.slice(this.position, this.position + longestRedirection.length);
-
-    if (rest === longestRedirection) {
-      this.position += longestRedirection.length;
-
-      return { kind: 'redirection', operator: longestRedirection };
-    }
-
-    if (rest.startsWith('<<')) {
-      const stripsTabs = rest === '<<-';
-
-      this.position += stripsTabs ? '<<-'.length : '<<'.length;
-
-      return { kind: 'heredoc', stripsTabs };
-    }
-
-    const doubled = doubledRedirectionOperators.find((candidate) => rest.startsWith(candidate));
-    const single = rest.startsWith('<') ? '<' : '>';
-    const operator: ShellRedirectionOperator = doubled ?? single;
-
-    this.position += operator.length;
-
-    return { kind: 'redirection', operator };
-  }
-
   private readPendingHeredocs(): void {
     for (const heredoc of this.pendingHeredocs.splice(0)) {
-      const body = this.readHeredocBody(heredoc);
-      const scope = heredoc.expands ? this.nextChildScope() : undefined;
+      const { body, end } = readHeredocBody(this.source, this.position, heredoc);
+
+      this.position = end;
+
+      const scope = heredoc.expands ? this.identifiers.nextChildScope() : undefined;
 
       heredoc.command.heredocs.push({ body, scope });
 
       if (scope !== undefined) {
-        const bodyShellId = this.childShellIdOf(heredoc.command.shellId);
+        const bodyShellId = this.identifiers.childShellIdOf(heredoc.command.shellId);
         const bodyParser = new ShellParser(body, bodyShellId, scope, this.nestingDepth + 1);
 
         bodyParser.readExpandingText(undefined, false);
@@ -1303,27 +1198,6 @@ class ShellParser {
         this.commands.push(...bodyParser.commands);
       }
     }
-  }
-
-  private readHeredocBody({ delimiter, stripsTabs }: PendingHeredoc): string {
-    let body = '';
-
-    while (this.position < this.source.length) {
-      const lineEnd = this.source.indexOf('\n', this.position);
-      const end = lineEnd === -1 ? this.source.length : lineEnd;
-      const line = this.source.slice(this.position, end);
-      const comparedLine = stripsTabs ? line.replace(/^\t+/, '') : line;
-
-      this.position = end + 1;
-
-      if (comparedLine === delimiter) {
-        break;
-      }
-
-      body += `${line}\n`;
-    }
-
-    return body;
   }
 }
 
