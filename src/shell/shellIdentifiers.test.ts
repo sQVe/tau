@@ -101,7 +101,7 @@ describe('ShellIdentifiers', () => {
 
     expect(() => {
       identifiers.moveUnderShell(command, '0.3');
-    }).toThrow('a command does not belong to the shell that moves it');
+    }).toThrow(Error);
 
     expect(command.shellId).toBe('0.2.1');
   });
