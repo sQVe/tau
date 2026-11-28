@@ -105,4 +105,15 @@ describe('ShellIdentifiers', () => {
 
     expect(command.shellId).toBe('0.2.1');
   });
+
+  it('refuses a command whose shell id only shares a text prefix with the current shell', () => {
+    const identifiers = new ShellIdentifiers('0.1', '');
+    const command = { shellId: '0.10.1' };
+
+    expect(() => {
+      identifiers.moveUnderShell(command, '0.3');
+    }).toThrow(Error);
+
+    expect(command.shellId).toBe('0.10.1');
+  });
 });

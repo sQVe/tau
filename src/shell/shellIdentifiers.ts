@@ -40,9 +40,13 @@ export class ShellIdentifiers {
   }
 
   // A command's id starts with the id of the shell that owns it, so replacing that prefix moves the
-  // command under a child shell.
+  // command under a child shell. Ids are dot-separated segments, so a shared text prefix alone does
+  // not make the command a member of the shell.
   moveUnderShell(command: ShellOwned, shellId: string): void {
-    if (!command.shellId.startsWith(this.shellId)) {
+    const owned =
+      command.shellId === this.shellId || command.shellId.startsWith(`${this.shellId}.`);
+
+    if (!owned) {
       throw new Error('a command does not belong to the shell that moves it');
     }
 
