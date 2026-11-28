@@ -64,16 +64,6 @@ const emitShutdown = async (session: AgentSession): Promise<void> => {
   session.dispose();
 };
 
-const takeOwnership = (session: AgentSession): AgentDirectoryOwnership | undefined => {
-  const ownership = agentDirectoryOwners.get(session);
-
-  if (ownership !== undefined) {
-    agentDirectoryOwners.delete(session);
-  }
-
-  return ownership;
-};
-
 // A raw AgentSession.dispose() invalidates the runner without a shutdown event. Pi's runtime emits
 // session_shutdown first, so extensions can stop their timers and subscriptions. A second call for
 // a session that already shut down emits nothing and disposes nothing.
@@ -82,7 +72,9 @@ export const shutdownSession = async (session: AgentSession): Promise<void> => {
     return;
   }
 
-  const ownership = takeOwnership(session);
+  const ownership = agentDirectoryOwners.get(session);
+
+  agentDirectoryOwners.delete(session);
 
   if (ownership === undefined) {
     await emitShutdown(session);
@@ -196,11 +188,21 @@ export const createPiSession = async (
 
     return created;
   } catch (error) {
-    if (created !== undefined) {
-      agentDirectoryOwners.delete(created.session);
+    if (created === undefined) {
+      writeAgentDirectory(previousAgentDirectory);
+
+      throw error;
     }
 
-    writeAgentDirectory(previousAgentDirectory);
+    try {
+      await shutdownSession(created.session);
+    } catch (shutdownError) {
+      throw new AggregateError(
+        [error, shutdownError],
+        'Session creation failed and its shutdown also failed.',
+        { cause: shutdownError },
+      );
+    }
 
     throw error;
   }

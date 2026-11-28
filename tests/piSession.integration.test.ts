@@ -32,6 +32,10 @@ const collectCleanups = (): CollectedCleanups => {
   };
 };
 
+const throwOnRegister: TestContext['onTestFinished'] = () => {
+  throw new Error('registerCleanup failed');
+};
+
 const setAgentDirectory = (value: string | undefined): void => {
   if (value === undefined) {
     delete process.env.PI_CODING_AGENT_DIR;
@@ -162,10 +166,8 @@ it('restores the earlier value when session creation rejects', async (context) =
   const { baseline, directory, agentDirectory } = useSessionPaths(onTestFinished);
 
   // createPiSession reads the first provider's model after it sets the variable.
-  const realProvider = fauxProvider({ provider: 'tau-pi-session-test' });
-
   const provider: FauxProviderHandle = {
-    ...realProvider,
+    ...fauxProvider({ provider: 'tau-pi-session-test' }),
     getModel: () => {
       throw new Error('model lookup failed');
     },
@@ -178,35 +180,34 @@ it('restores the earlier value when session creation rejects', async (context) =
   expect(process.env.PI_CODING_AGENT_DIR).toBe(baseline);
 });
 
-it('restores the earlier value when registering the cleanup throws', async (context) => {
+it('shuts the session down when registering the cleanup throws', async (context) => {
   const { onTestFinished } = context;
   const { baseline, directory, agentDirectory } = useSessionPaths(onTestFinished);
-
-  const registerCleanup: TestContext['onTestFinished'] = (cleanup, timeout) => {
-    onTestFinished(cleanup, timeout);
-
-    throw new Error('registerCleanup failed');
-  };
+  const readAgentDirectories: string[] = [];
 
   await expect(
-    createPiSession(registerCleanup, {
+    createPiSession(throwOnRegister, {
       cwd: directory,
       agentDirectory,
       providers: [fauxProvider({ provider: 'tau-pi-session-test' })],
+      extensionFactories: [
+        (pi) => {
+          pi.on('session_shutdown', () => {
+            readAgentDirectories.push(getAgentDir());
+          });
+        },
+      ],
     }),
   ).rejects.toThrow('registerCleanup failed');
 
+  expect(readAgentDirectories).toEqual([agentDirectory]);
   expect(process.env.PI_CODING_AGENT_DIR).toBe(baseline);
 });
 
 it('finishes shutdown, restores the earlier value, and throws when the variable changed', async (context) => {
   const { onTestFinished } = context;
-  const baseline = temporaryDirectory(onTestFinished, 'tau-pi-session-baseline-');
-  const directory = temporaryDirectory(onTestFinished, 'tau-pi-session-');
-  const agentDirectory = temporaryDirectory(onTestFinished, 'tau-pi-session-agent-');
+  const { baseline, directory, agentDirectory } = useSessionPaths(onTestFinished);
   const other = temporaryDirectory(onTestFinished, 'tau-pi-session-other-');
-
-  useAgentDirectoryBaseline(onTestFinished, baseline);
 
   const { session, readAgentDirectories } = await createRecordingSession(() => undefined, {
     cwd: directory,
