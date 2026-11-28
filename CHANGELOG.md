@@ -1,5 +1,20 @@
 # tau
 
+## 1.6.4
+
+### Patch Changes
+
+- [#858](https://github.com/sQVe/tau/pull/858)
+  [`11c0b68`](https://github.com/sQVe/tau/commit/11c0b681ca72af874520273854ba25fdc3f990a1) Thanks
+  [@sQVe](https://github.com/sQVe)! - Split the shell parser's redirection rules, heredoc reader,
+  and shell-identifier state into their own modules. The parser's behaviour does not change.
+
+- [#859](https://github.com/sQVe/tau/pull/859)
+  [`d3ab5db`](https://github.com/sQVe/tau/commit/d3ab5db98dea1682eb456518db743f78df972239) Thanks
+  [@sQVe](https://github.com/sQVe)! - Clear the strict registration probe's `reached` flag inside
+  `probeOutcome` before each readback, so a reused probe reports only the wrapper it reached in that
+  read. `stillInstalled` no longer resets the flag itself.
+
 ## 1.6.3
 
 ### Patch Changes
