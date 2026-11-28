@@ -1,5 +1,42 @@
 # tau
 
+## 1.6.3
+
+### Patch Changes
+
+- [#853](https://github.com/sQVe/tau/pull/853)
+  [`2d7ba23`](https://github.com/sQVe/tau/commit/2d7ba23286c73ac151733df1e341cc74ffb7a06e) Thanks
+  [@sQVe](https://github.com/sQVe)! - Block a Git commit that a variable expansion hides from the
+  commit guard. In code a shell is known to run, such as `sh -c`, `eval`, a here-string, a heredoc
+  on a shell's input, or an `env -S` value, the guard now blocks a variable in the command name, in
+  a Git word before the subcommand, or in the shell's mode word. A variable in any other word stays
+  data, including a trailing `source` operand and text that is only a candidate script. A value
+  attached to a Git option counts as data only when it has no variable: the parser drops quotes, so
+  a quoted value is blocked too, because the guard cannot tell it from the unquoted form that can
+  split into the subcommand. The guard still does not read a script file whose name is a variable.
+
+- [#854](https://github.com/sQVe/tau/pull/854)
+  [`90e563f`](https://github.com/sQVe/tau/commit/90e563fbc111f37851597088b89895939d4f8e07) Thanks
+  [@sQVe](https://github.com/sQVe)! - Bound Tau's subprocess waits. Each `ps` probe times out after
+  2000 ms, and a synchronous `ps` launch failure counts as a failed read. A process group that still
+  runs 2000 ms after SIGKILL is reported as unconfirmed; `execInGroup` still waits for the group to
+  close, including after a child error, and adds the did-not-stop line to stderr. `execInGroup`
+  keeps at most 1,048,576 characters of stdout and of stderr separately, so a stdout flood cannot
+  drop a later stderr diagnostic. `hc connect` keeps at most 1,048,576 characters of stdout and the
+  first 4096 characters of stderr. `hc connect` reports a stdout overflow even when the command
+  exits nonzero or an earlier write failed, but a recorded abort survives a later overflow, detaches
+  its handlers, and destroys its pipes when it settles. It does not signal a child that already
+  exited and arms no kill or confirm timer then, so it settles on close with a reason that does not
+  claim SIGKILL. Its confirm window runs 2000 ms from the moment SIGKILL is sent. A stream failure
+  recorded before an abort stays the failure of record. `runGit` arms each escalation timer before
+  signaling, sends SIGTERM at its deadline, SIGKILL 5000 ms later, and settles 2000 ms after
+  SIGKILL, destroying its output pipes then; it arms that final fallback only after the SIGKILL
+  step. A refused SIGKILL reports that Git could not be stopped instead of claiming the signal was
+  sent. A Git that exits before the deadline or during the grace keeps its output, a timeout of 0
+  means no timeout, and a negative timeout is rejected with a local message. An abort or
+  buffer-limit error keeps its own reason, and a late abort without a native abort error still
+  reports the timeout.
+
 ## 1.6.2
 
 ### Patch Changes
