@@ -242,6 +242,9 @@ const removalFailureMessage = (folder: string, error: unknown): string => {
 const mountFailureMessage = (folder: string, mountPoint: string): string =>
   `Could not remove temporary folder ${folder}: it holds the mount point ${mountPoint}. Unmount it before deleting the folder by hand.`;
 
+const mountReadFailureMessage = (folder: string, error: unknown): string =>
+  `Could not remove temporary folder ${folder}: the mount state could not be read: ${errorMessage(error)}. Check whether a mount point sits inside the folder before deleting it by hand.`;
+
 // Returns the cleanup error, so a caller without a handle can still report it. A missing folder is
 // success.
 export const removeAgentTemporaryFolder = async (
@@ -267,13 +270,21 @@ export const removeAgentTemporaryFolder = async (
     }
   }
 
+  let mountPoints: string[];
+
   try {
-    const mountPoint = mountPointInside(folder, await readMountPoints());
+    mountPoints = await readMountPoints();
+  } catch (error) {
+    return mountReadFailureMessage(folder, error);
+  }
 
-    if (mountPoint !== undefined) {
-      return mountFailureMessage(folder, mountPoint);
-    }
+  const mountPoint = mountPointInside(folder, mountPoints);
 
+  if (mountPoint !== undefined) {
+    return mountFailureMessage(folder, mountPoint);
+  }
+
+  try {
     await repairPermissions(folder, lstat);
     await rm(folder, { recursive: true, force: true });
 

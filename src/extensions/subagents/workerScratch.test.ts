@@ -94,6 +94,18 @@ const readOnlyTree = (prefix: string) => {
   return { agentDirectory, folder, locked };
 };
 
+const removeProcessOwner = (): void => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'getuid');
+
+  Reflect.deleteProperty(process, 'getuid');
+
+  onTestFinished(() => {
+    if (descriptor !== undefined) {
+      Object.defineProperty(process, 'getuid', descriptor);
+    }
+  });
+};
+
 // Chrome appends this suffix to TMPDIR for its singleton socket.
 const chromeSingletonSocketSuffix = '/com.google.Chrome.XXXXXX/SingletonSocket';
 // macOS limits a Unix socket path to 103 bytes, the stricter bound Tau uses.
@@ -280,10 +292,12 @@ it('continues when a listed child vanishes during the writable pass', async () =
 
 it('treats a root that vanishes during the repair as removed', async () => {
   const { agentDirectory, folder } = readOnlyTree('tau-scratch-root-');
+  let vanished = false;
 
   replaceMountinfo(() => {
     restorePermissions(folder);
     rmSync(folder, { recursive: true, force: true });
+    vanished = true;
 
     return Promise.resolve('1 0 8:1 / /elsewhere rw - ext4 /dev/sda1 rw\n');
   });
@@ -293,6 +307,7 @@ it('treats a root that vanishes during the repair as removed', async () => {
   });
 
   expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(vanished).toBe(true);
   expect(existsSync(folder)).toBe(false);
 });
 
@@ -509,23 +524,29 @@ it('removes a read-only tree when no mount point sits inside it', async () => {
   expect(existsSync(folder)).toBe(false);
 });
 
-it('refuses a folder that holds a mount point', async () => {
+it('refuses a folder that holds a nested mount point', async () => {
   const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
+  const mountPoint = `${folder}/locked mount`;
 
-  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${folder} rw - ext4 /dev/sda1 rw\n`));
+  replaceMountinfo(() =>
+    Promise.resolve(`1 0 8:1 / ${folder}/locked\\040mount rw - ext4 /dev/sda1 rw\n`),
+  );
 
   onTestFinished(() => {
     vi.mocked(fsPromises.readFile).mockRestore();
   });
 
   const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
   const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
 
-  expect(error).toBe(
-    `Could not remove temporary folder ${folder}: it holds the mount point ${folder}. Unmount it before deleting the folder by hand.`,
-  );
-
+  expect(error).toContain(`temporary folder ${folder}:`);
+  expect(error).toContain(`mount point ${mountPoint}.`);
+  expect(error).toContain('Unmount it');
+  expect(error).not.toContain('chmod -R');
+  expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
   expect(statSync(locked).mode & 0o777).toBe(0o555);
   expect(existsSync(folder)).toBe(true);
 });
@@ -545,8 +566,12 @@ it('reports a mountinfo read error without repairing', async () => {
   const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
   const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
 
-  expect(error).toContain('mountinfo failed');
-  expect(error).toContain(`chmod -R u+w ${quoteShellArgument(folder)}`);
+  expect(error).toBe(
+    `Could not remove temporary folder ${folder}: the mount state could not be read: mountinfo failed. Check whether a mount point sits inside the folder before deleting it by hand.`,
+  );
+
+  expect(error).not.toContain('chmod -R');
+  expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
   expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
   expect(statSync(locked).mode & 0o777).toBe(0o555);
@@ -565,18 +590,34 @@ it('treats a missing mountinfo as no mount points', async () => {
   expect(existsSync(folder)).toBe(false);
 });
 
-it('skips every directory when the process owner is unknown', async () => {
+it('skips every directory when the process owner API is absent', async () => {
   const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-owner-');
-  const getuid = vi.spyOn(process, 'getuid').mockReturnValue(undefined as unknown as number);
+  const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
+
+  let removals = 0;
+
+  vi.mocked(fsPromises.rm).mockImplementation(((path: string, options) => {
+    removals += 1;
+
+    if (removals === 1) {
+      return actualFsPromises.rm(path, options);
+    }
+
+    return Promise.reject(Object.assign(new Error('retry denied'), { code: 'EACCES' }));
+  }) as typeof fsPromises.rm);
 
   onTestFinished(() => {
-    getuid.mockRestore();
+    vi.mocked(fsPromises.rm).mockRestore();
   });
+
+  removeProcessOwner();
 
   const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
 
+  expect(removals).toBe(2);
+  expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
   expect(error).toContain(`Could not remove temporary folder ${folder}`);
-  expect(error).toContain(`chmod -R u+w ${quoteShellArgument(folder)}`);
+  expect(error).toContain('retry denied');
   expect(statSync(locked).mode & 0o777).toBe(0o555);
   expect(existsSync(folder)).toBe(true);
 });
@@ -606,14 +647,19 @@ const foreignEntries: { name: string; entry: Stats }[] = [
 it.each(foreignEntries)('skips a directory with $name', async ({ entry }) => {
   const root = temporaryDirectory(onTestFinished, 'tau-scratch-foreign-');
   const child = join(root, 'locked');
+  const inside = join(child, 'inside');
 
-  mkdirSync(child);
+  mkdirSync(inside, { recursive: true });
 
   onTestFinished(() => {
     restorePermissions(root);
   });
 
+  const readPaths: string[] = [];
+
   const readEntry = (path: string): Promise<Stats> => {
+    readPaths.push(path);
+
     const entryForPath =
       path === child ? entry : fakeEntry({ mode: 0o40755, uid: ownerId, dev: rootDevice });
 
@@ -624,6 +670,7 @@ it.each(foreignEntries)('skips a directory with $name', async ({ entry }) => {
 
   await repairPermissions(root, readEntry);
 
+  expect(readPaths).toEqual([root, child]);
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
 });
 

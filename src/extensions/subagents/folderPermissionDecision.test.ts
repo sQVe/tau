@@ -78,8 +78,17 @@ it('decodes every mount point escape', () => {
   expect(parseMountPoints(line)).toEqual(['/a b\tc\nd\\e']);
 });
 
-it('parses an empty mountinfo as no mount points', () => {
-  expect(parseMountPoints('')).toEqual([]);
+const parseCases: { name: string; mountinfo: string; mountPoints: string[] }[] = [
+  { name: 'an empty mountinfo', mountinfo: '', mountPoints: [] },
+  {
+    name: 'a row with an empty mount point',
+    mountinfo: '1 0 8:1 /  rw - ext4 /dev/sda1 rw',
+    mountPoints: [],
+  },
+];
+
+it.each(parseCases)('parses $name as no mount points', ({ mountinfo, mountPoints }) => {
+  expect(parseMountPoints(mountinfo)).toEqual(mountPoints);
 });
 
 const mountCases: {
