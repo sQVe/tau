@@ -586,6 +586,14 @@ describe('guardToolCall', () => {
     expectOutcome(makeBashEvent('bash -s +s commit.sh'), directory);
   });
 
+  it('blocks a file after a clustered +s disables stdin mode', () => {
+    const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
+
+    writeScript(directory, 'script.sh', 'git commit -m x\n');
+
+    expectOutcome(makeBashEvent('bash -s +es script.sh'), directory);
+  });
+
   it('allows a positional argument after a stdin option and --', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 

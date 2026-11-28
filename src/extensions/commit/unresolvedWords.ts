@@ -66,9 +66,8 @@ const hasExpansionStart = (text: string): boolean => {
   return false;
 };
 
-// A parameter expansion that closes in the last path segment can span the separator before it, so
-// the last segment is not a real file name. An expansion that closes in an earlier segment, such as
-// `${VENV:-/opt/venv}`, resolves to a directory path instead.
+// The expansion in `${VENV:-/opt/venv}/bin/python` supplies a directory, so the command name stays
+// literal. An expansion that reaches past the last separator can supply the command name itself.
 const hasSpanningParameterExpansion = (word: string): boolean => {
   const lastSegmentStart = word.length - commandNameOf(word).length;
   let start = word.indexOf('${');

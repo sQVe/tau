@@ -58,6 +58,16 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: false },
   },
   {
+    name: 'reads a file after a clustered +s disables stdin mode',
+    words: ['-s', '+es', 'script.sh'],
+    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: false },
+  },
+  {
+    name: 'keeps standard input when a +o value contains s',
+    words: ['-s', '+os', 'script.sh'],
+    expected: { kind: 'stdin', codes: [] },
+  },
+  {
     name: 'unwraps a brace alternative at the depth cap',
     words: [nestedBraceWord(maximumBraceDepth, '-c', 'git commit')],
     expected: {

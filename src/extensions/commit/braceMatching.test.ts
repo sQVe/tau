@@ -19,7 +19,7 @@ const table: { name: string; word: string; openIndex: number; expected: number |
   },
   {
     name: 'returns undefined when openIndex points at a closing brace',
-    word: 'a}b',
+    word: 'a}b{{}}',
     openIndex: 1,
     expected: undefined,
   },

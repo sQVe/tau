@@ -279,6 +279,13 @@ const shortOption = (word: string): ShortOption | undefined => {
   return match === null ? undefined : { letters: match[1] ?? '', tail: match[2] ?? '' };
 };
 
+// A `+` option word, split the same way; `+s` disables an option that `-s` enables.
+const plusOption = (word: string): ShortOption | undefined => {
+  const match = /^\+([A-Za-z]*)([\s\S]*)$/u.exec(word);
+
+  return match === null ? undefined : { letters: match[1] ?? '', tail: match[2] ?? '' };
+};
+
 // A letter of an enabled short option; no `o` or `O` may precede it, because that letter then
 // belongs to the option's value.
 const enabledLetterIndex = (option: ShortOption, letter: string): number => {
@@ -303,7 +310,11 @@ const isStdinOptionWord = (word: string): boolean => {
 };
 
 // A later `+s` turns standard input mode off again.
-const isStdinDisableWord = (word: string): boolean => word === '+s';
+const isStdinDisableWord = (word: string): boolean => {
+  const option = plusOption(word);
+
+  return option !== undefined && enabledLetterIndex(option, 's') !== -1;
+};
 
 // A shell takes its code from the first operand after its options, so `-c --` and `-c -x` still
 // name the code word.
@@ -371,7 +382,9 @@ const resolvedModeStep = (
     return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
   }
 
-  if (isStdinOptionWord(word)) {
+  const namesStdin = isStdinOptionWord(word);
+
+  if (namesStdin) {
     state.namesStdin = true;
   } else if (isStdinDisableWord(word)) {
     state.namesStdin = false;
@@ -387,7 +400,7 @@ const resolvedModeStep = (
     return { kind: 'skip', next: index + 2 };
   }
 
-  if (isStdinOptionWord(word)) {
+  if (namesStdin) {
     return { kind: 'skip', next: index + 1 };
   }
 
