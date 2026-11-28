@@ -284,7 +284,7 @@ const startReplyDroppingProxy = async (path: string, target: string): Promise<st
 it.skipIf(!onLinux)(
   'keeps one listener across reload and removes socket and label at shutdown',
   async () => {
-    const receiver = await startReceiverSession(() => undefined, fauxProvider());
+    const receiver = await startReceiverSession(onTestFinished, fauxProvider());
     const { hc, session, terminal, sessionId, path } = receiver;
 
     const messageId = randomUUID();

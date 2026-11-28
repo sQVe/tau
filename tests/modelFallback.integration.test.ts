@@ -57,8 +57,6 @@ const createHarness = async (
     vi.unstubAllEnvs();
   });
 
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDirectory);
-
   const primary = fauxProvider({
     provider: 'tau-primary',
     models: [{ id: 'primary-model' }],

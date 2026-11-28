@@ -195,7 +195,6 @@ it('builds the same worker entry paths from the bundle as from source', async ({
   }
 
   vi.stubEnv('PATH', `${bin}:${hc.environment['PATH'] ?? ''}`);
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDirectory);
 
   onTestFinished(() => {
     vi.unstubAllEnvs();
