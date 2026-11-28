@@ -13,7 +13,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import tauRegistration from '../src/tau/tau.js';
 import { createTemporaryRepository, git } from './gitRepository.js';
-import { isolateWebAccessConfig } from './isolateWebAccessConfig.js';
 import { createBoundSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
@@ -60,8 +59,6 @@ const createHarness = async (
 ): Promise<Harness> => {
   const repositoryDirectory = await createCommittedRepository(registerCleanup);
   const agentDirectory = temporaryDirectory(registerCleanup, 'tau-flow-agent-');
-
-  isolateWebAccessConfig(agentDirectory, registerCleanup);
 
   const faux = fauxProvider({ provider: 'tau-test' });
   const overlays: string[] = [];

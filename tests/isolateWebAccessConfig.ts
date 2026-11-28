@@ -1,7 +1,7 @@
 /**
  * pi-web-access reads its configuration from PI_CODING_AGENT_DIR, falling back to
- * ~/.pi/web-search.json. Use a test directory so personal settings cannot change
- * which tools register or prevent the extension from loading.
+ * ~/.pi/web-search.json. Call this only in a test where no session helper runs, because a session
+ * helper sets PI_CODING_AGENT_DIR for its session and restores it at shutdown.
  */
 export const isolateWebAccessConfig = (
   agentDirectory: string,

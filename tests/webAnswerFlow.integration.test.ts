@@ -6,9 +6,7 @@ import { join } from 'node:path';
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
-import { isolateWebAccessConfig } from './isolateWebAccessConfig.js';
 import { createBoundSession } from './piSession.js';
-import { suiteCleanup } from './temporaryDirectoryHarness.js';
 import { createWebAccessExtension } from './webAccessExtensionHarness.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -16,7 +14,6 @@ vi.setConfig({ testTimeout: 60_000 });
 let directory: string;
 let agentDirectory: string;
 let webAccessExtension: string;
-const registerCleanup = suiteCleanup();
 
 beforeAll(async () => {
   // The directory outlives each test, so `afterAll` removes it.
@@ -25,8 +22,6 @@ beforeAll(async () => {
   await mkdir(agentDirectory);
 
   webAccessExtension = createWebAccessExtension(directory);
-
-  isolateWebAccessConfig(agentDirectory, registerCleanup);
 
   // Without a passed answerModel, pi-web-access answers with its own configured model.
   await writeFile(

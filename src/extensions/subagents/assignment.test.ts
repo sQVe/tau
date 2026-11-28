@@ -34,26 +34,16 @@ const useAgentDirectory = (): string => {
   return directory;
 };
 
-const assignmentWithSessionInFolder = (): Assignment => {
+const assignmentWithSessionInFolder = (agentDirectory?: string): Assignment => {
   const fixture = JSON.parse(readFileSync(fixturePath('valid.json'), 'utf8')) as Assignment;
   const session = { id: fixture.session.id, file: '' };
 
-  session.file = join(assignmentDirectory(fixture.assignmentId), `${session.id}.jsonl`);
+  session.file = join(
+    assignmentDirectory(fixture.assignmentId, agentDirectory),
+    `${session.id}.jsonl`,
+  );
 
   return { ...fixture, session };
-};
-
-const assignmentWithSessionIn = (agentDirectory: string): Assignment => {
-  const fixture = JSON.parse(readFileSync(fixturePath('valid.json'), 'utf8')) as Assignment;
-  const sessionId = fixture.session.id;
-
-  return {
-    ...fixture,
-    session: {
-      id: sessionId,
-      file: join(assignmentDirectory(fixture.assignmentId, agentDirectory), `${sessionId}.jsonl`),
-    },
-  };
 };
 
 it('reads version 4 assignment unchanged', async () => {
@@ -246,7 +236,7 @@ it('builds assignment paths under a given agent directory', () => {
 it('writes an assignment under a given agent directory without changing the environment', async () => {
   const environmentDirectory = useAgentDirectory();
   const directory = temporaryDirectory(onTestFinished, 'tau-assignment-given-');
-  const assignment = assignmentWithSessionIn(directory);
+  const assignment = assignmentWithSessionInFolder(directory);
 
   await writeAssignment(assignment, directory);
 
