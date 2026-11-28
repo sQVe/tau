@@ -14,7 +14,7 @@ import { gitEnvironment } from '../../git.js';
 import { readTextWithinSync } from '../../record.js';
 import { parseShellCommands, quoteShellArgument } from '../../shell/shell.js';
 import type { ShellCommand, ShellInput } from '../../shell/shell.js';
-import { splitEnvString } from '../../wrapperAnalysis.js';
+import { splitEnvString } from '../../wrapperAnalysis/envSplitString.js';
 import { matchesOption, optionValue } from './optionValue.js';
 import { isOptionWord, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';

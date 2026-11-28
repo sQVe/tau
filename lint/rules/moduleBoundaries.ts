@@ -169,7 +169,11 @@ export const moduleList: readonly ModuleDeclaration[] = [
     publicFiles: ['verification/freshness', 'verification/records', 'verification/selection'],
   },
   { name: 'wake', entry: 'wake/wake', publicFiles: [] },
-  { name: 'wrapperAnalysis', entry: 'wrapperAnalysis', publicFiles: [] },
+  {
+    name: 'wrapperAnalysis',
+    entry: 'wrapperAnalysis/wrapperAnalysis',
+    publicFiles: ['wrapperAnalysis/envSplitString'],
+  },
 ];
 
 // The shared modules each module may import, one row per module. src/tau/tau.ts is the

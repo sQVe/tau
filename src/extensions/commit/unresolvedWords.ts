@@ -1,4 +1,4 @@
-import { commandNameOf } from '../../wrapperAnalysis.js';
+import { commandNameOf } from '../../wrapperAnalysis/wrapperAnalysis.js';
 import { matchingBrace } from './braceMatching.js';
 import { optionValue } from './optionValue.js';
 

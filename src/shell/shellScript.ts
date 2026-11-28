@@ -5,7 +5,7 @@ import {
   optionEnd,
   withEnvSplitStrings,
   wrapperValueOptions,
-} from '../wrapperAnalysis.js';
+} from '../wrapperAnalysis/wrapperAnalysis.js';
 
 // The script a command runs through a shell: a shell's `-c` word, a wrapper's script option, the
 // words `watch` joins, or a script file operand the caller must read itself. An `env -S` value that

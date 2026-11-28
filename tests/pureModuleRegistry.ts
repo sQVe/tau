@@ -232,7 +232,8 @@ export const pureModules = [
   'src/verification/freshness.ts',
   'src/verification/selection.ts',
   'src/wake/deliveryStep.ts',
-  'src/wrapperAnalysis.ts',
+  'src/wrapperAnalysis/envSplitString.ts',
+  'src/wrapperAnalysis/wrapperAnalysis.ts',
   'tests/hcIsolationHarness.ts',
 ];
 

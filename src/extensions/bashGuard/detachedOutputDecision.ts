@@ -1,7 +1,10 @@
 import { parseShell } from '../../shell/shell.js';
 import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
 import { shellNameOf, shellScriptOf } from '../../shell/shellScript.js';
-import { detachesProcess, runsRedirectionsOnlyExec } from '../../wrapperAnalysis.js';
+import {
+  detachesProcess,
+  runsRedirectionsOnlyExec,
+} from '../../wrapperAnalysis/wrapperAnalysis.js';
 import {
   compoundScope,
   enclosingOf,
