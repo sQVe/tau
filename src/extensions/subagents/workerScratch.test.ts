@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -68,6 +69,13 @@ const replaceMountinfo = (reply: () => Promise<unknown>): void => {
     path === mountInfoPath
       ? reply()
       : actualFsPromises.readFile(path, ...rest)) as typeof fsPromises.readFile);
+};
+
+const replaceReaddir = (path: string, reply: () => Promise<unknown>): void => {
+  vi.mocked(fsPromises.readdir).mockImplementation(((target: string, ...rest: never[]) =>
+    target === path
+      ? reply()
+      : actualFsPromises.readdir(target, ...rest)) as typeof fsPromises.readdir);
 };
 
 const readOnlyTree = (prefix: string) => {
@@ -268,6 +276,77 @@ it('continues when a listed child vanishes during the writable pass', async () =
 
   expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
   expect(existsSync(folder)).toBe(false);
+});
+
+it('treats a root that vanishes during the repair as removed', async () => {
+  const { agentDirectory, folder } = readOnlyTree('tau-scratch-root-');
+
+  replaceMountinfo(() => {
+    restorePermissions(folder);
+    rmSync(folder, { recursive: true, force: true });
+
+    return Promise.resolve('1 0 8:1 / /elsewhere rw - ext4 /dev/sda1 rw\n');
+  });
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(existsSync(folder)).toBe(false);
+});
+
+it('fails the pass when a child cannot be read', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-read-error-');
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+
+  replaceLstat(join(locked, 'keep.txt'), () =>
+    Promise.reject(Object.assign(new Error('read failed'), { code: 'EIO' })),
+  );
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.lstat).mockRestore();
+  });
+
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  expect(error).toContain('read failed');
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(existsSync(folder)).toBe(true);
+});
+
+it('continues when a directory vanishes before it is listed', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-list-gone-');
+
+  replaceReaddir(locked, () =>
+    Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })),
+  );
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readdir).mockRestore();
+  });
+
+  expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(existsSync(folder)).toBe(false);
+});
+
+it('fails the pass when a directory cannot be listed', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-list-error-');
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+
+  replaceReaddir(locked, () =>
+    Promise.reject(Object.assign(new Error('list failed'), { code: 'EACCES' })),
+  );
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readdir).mockRestore();
+  });
+
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  expect(error).toContain('list failed');
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(existsSync(folder)).toBe(true);
 });
 
 it('stops after a failing repair and returns one message without a retry', async () => {

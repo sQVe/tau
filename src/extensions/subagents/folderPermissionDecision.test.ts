@@ -78,6 +78,10 @@ it('decodes every mount point escape', () => {
   expect(parseMountPoints(line)).toEqual(['/a b\tc\nd\\e']);
 });
 
+it('parses an empty mountinfo as no mount points', () => {
+  expect(parseMountPoints('')).toEqual([]);
+});
+
 const mountCases: {
   name: string;
   mountinfo: string;
