@@ -221,6 +221,7 @@ export const pureModules = [
   'src/role/roleGuidelines.ts',
   'src/role/roleTools.ts',
   'src/schema/schema.ts',
+  'src/schema/strictToolRegistration.ts',
   'src/sessionMessage/askResult.ts',
   'src/sessionMessage/sessionMessage.ts',
   'src/shell/shell.ts',
@@ -242,12 +243,12 @@ export const pureAdvice =
   'A pure module must not read records, the clock, randomness, or the environment, or escape a function into an imported, parameter, or global object. Move the read or effect to the caller and pass the value in as a fact.';
 
 // `strictToolRegistration` replaces `registerTool` on the API it is given and keeps a set of
-// installed APIs, so `src/schema/schema.ts` breaks the no-effect rule. The import table may only shrink,
+// installed APIs, so `src/schema/strictToolRegistration.ts` breaks the no-effect rule. The import table may only shrink,
 // so a new module is not an option. Record the finding instead of dropping the module from the
 // registry. Each reason must match exactly one finding, so a second effect in the module still
 // fails the registry.
 export const pureModuleExceptions: Readonly<Record<string, readonly string[]>> = {
-  'src/schema/schema.ts': ['assigns a function or class to a property'],
+  'src/schema/strictToolRegistration.ts': ['assigns a function or class to a property'],
 };
 
 // The outside libraries a registered module may import, by module path.

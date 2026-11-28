@@ -150,7 +150,7 @@ export const moduleList: readonly ModuleDeclaration[] = [
     publicFiles: ['reviewCapture/evidence', 'reviewCapture/reports'],
   },
   { name: 'role', entry: 'role/role', publicFiles: ['role/roleGuidelines', 'role/roleTools'] },
-  { name: 'schema', entry: 'schema/schema', publicFiles: [] },
+  { name: 'schema', entry: 'schema/schema', publicFiles: ['schema/strictToolRegistration'] },
   { name: 'sessionLock', entry: 'sessionLock/sessionLock', publicFiles: [] },
   {
     name: 'sessionMessage',

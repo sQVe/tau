@@ -40,7 +40,7 @@ import toolResultRedactionExtension from '../extensions/toolResultRedaction/tool
 import trackerExtension from '../extensions/tracker/tracker.js';
 import verificationExtension from '../extensions/verification/verification.js';
 import webAccessExtension from '../extensions/webAccess.js';
-import { strictToolRegistration } from '../schema/schema.js';
+import { strictToolRegistration } from '../schema/strictToolRegistration.js';
 
 const skillsDirectory = fileURLToPath(new URL('../skills/', import.meta.url));
 const checkoutDirectory = dirname(dirname(dirname(fileURLToPath(import.meta.url))));

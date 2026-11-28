@@ -577,7 +577,7 @@ imports = ["schema"]
 
 [modules.schema]
 entry = "src/schema/schema.ts"
-public = []
+public = ["src/schema/strictToolRegistration.ts"]
 imports = []
 
 [modules.sessionLock]

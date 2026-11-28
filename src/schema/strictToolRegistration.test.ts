@@ -3,7 +3,8 @@ import type { TSchema } from 'typebox';
 import { Type } from 'typebox';
 import { expect, it } from 'vitest';
 
-import { isRecord, strictToolRegistration } from './schema.js';
+import { isRecord } from './schema.js';
+import { strictToolRegistration } from './strictToolRegistration.js';
 
 const registrationApi = (registerTool: (tool: unknown) => unknown): ExtensionAPI =>
   ({ registerTool }) as unknown as ExtensionAPI;
