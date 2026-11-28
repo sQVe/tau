@@ -235,7 +235,6 @@ export const splitEnvString = (value: string): EnvSplitString => {
   return { kind: 'words', words: state.words };
 };
 
-const splitStringPrefix = '--split-string=';
 const splitStringOption = '--split-string';
 const splitStringOptionLetter = 'S';
 
@@ -262,9 +261,7 @@ const longSplitStringAt = (
     return { value: word.slice(equals + 1), end: index + 1 };
   }
 
-  return word.startsWith(splitStringPrefix)
-    ? { value: word.slice(splitStringPrefix.length), end: index + 1 }
-    : undefined;
+  return undefined;
 };
 
 // A short option carries its value attached or as the next word, unless an earlier letter in the
