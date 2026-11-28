@@ -740,6 +740,33 @@ it('a nonzero launch exit returns no terminal and the launcher error', async () 
   expect((error as Error).message).toBe('herdr-app do failed: the command exited 1');
 });
 
+it('a nonzero launch exit that names a terminal keeps the terminal and the launcher error', async () => {
+  const fake = createExecFake<'start'>({
+    keyOf: (command) => (command === 'herdr-app' ? 'start' : undefined),
+    handlerFor: () => () => ({
+      code: 1,
+      killed: false,
+      truncated: false,
+      stdout: '{"terminal":"t-new"}',
+      stderr: 'the command exited 1',
+    }),
+  });
+
+  const root = await createTemporaryRepository(onTestFinished);
+
+  const result = await launchPiSession(
+    { exec: fake.exec, cwd: root },
+    launchRequest(root, readerFor(fake, root)),
+  );
+
+  const error = result.kind === 'completed' ? undefined : result.error;
+
+  expect(result).toMatchObject({ kind: 'failed', terminal: 't-new' });
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toMatch(/^herdr-app do failed/u);
+  expect(fake.calls.map((call) => call.command)).toEqual(['herdr-app']);
+});
+
 it('a killed launch returns no terminal and the launcher error', async () => {
   const fake = createExecFake<'start'>({
     keyOf: (command) => (command === 'herdr-app' ? 'start' : undefined),
