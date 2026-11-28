@@ -36,11 +36,70 @@ interface PiSessionOptions {
   trusted?: boolean;
 }
 
+interface AgentDirectoryOwnership {
+  agentDirectory: string;
+  previous: string | undefined;
+}
+
+// A session appears here only when createPiSession set PI_CODING_AGENT_DIR for it. shutdownSession
+// restores the variable for such a session and touches no process state for any other session.
+const agentDirectoryOwners = new WeakMap<AgentSession, AgentDirectoryOwnership>();
+
+const writeAgentDirectory = (value: string | undefined): void => {
+  if (value === undefined) {
+    delete process.env.PI_CODING_AGENT_DIR;
+  } else {
+    process.env.PI_CODING_AGENT_DIR = value;
+  }
+};
+
+const describeAgentDirectory = (value: string | undefined): string =>
+  value === undefined ? 'unset' : `"${value}"`;
+
+const emitShutdown = async (session: AgentSession): Promise<void> => {
+  await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
+  session.dispose();
+};
+
+const takeOwnership = (session: AgentSession): AgentDirectoryOwnership | undefined => {
+  const ownership = agentDirectoryOwners.get(session);
+
+  if (ownership !== undefined) {
+    agentDirectoryOwners.delete(session);
+  }
+
+  return ownership;
+};
+
 // A raw AgentSession.dispose() invalidates the runner without a shutdown event. Pi's runtime emits
 // session_shutdown first, so extensions can stop their timers and subscriptions.
 export const shutdownSession = async (session: AgentSession): Promise<void> => {
-  await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
-  session.dispose();
+  const ownership = takeOwnership(session);
+
+  if (ownership === undefined) {
+    await emitShutdown(session);
+
+    return;
+  }
+
+  const found = process.env.PI_CODING_AGENT_DIR;
+  const changed = found !== ownership.agentDirectory;
+
+  if (changed) {
+    process.env.PI_CODING_AGENT_DIR = ownership.agentDirectory;
+  }
+
+  try {
+    await emitShutdown(session);
+  } finally {
+    writeAgentDirectory(ownership.previous);
+  }
+
+  if (changed) {
+    throw new Error(
+      `PI_CODING_AGENT_DIR was ${describeAgentDirectory(found)} at session shutdown, expected ${describeAgentDirectory(ownership.agentDirectory)}.`,
+    );
+  }
 };
 
 // A real Pi session on faux providers that loads only the named extensions and skills. The caller
@@ -56,65 +115,74 @@ export const createPiSession = async (
   // session use instead of the developer's own agent directory.
   process.env.PI_CODING_AGENT_DIR = agentDirectory;
 
-  const settingsManager = SettingsManager.inMemory(
-    options.settings ?? { compaction: { enabled: false } },
-  );
+  let created: PiSession;
 
-  if (options.trusted === true) {
-    settingsManager.setProjectTrusted(true);
+  try {
+    const settingsManager = SettingsManager.inMemory(
+      options.settings ?? { compaction: { enabled: false } },
+    );
+
+    if (options.trusted === true) {
+      settingsManager.setProjectTrusted(true);
+    }
+
+    const loader = new DefaultResourceLoader({
+      cwd,
+      agentDir: agentDirectory,
+      settingsManager,
+      additionalExtensionPaths: options.extensionPaths ?? [],
+      additionalSkillPaths: options.skillPaths ?? [],
+      extensionFactories: options.extensionFactories ?? [],
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+    });
+
+    await loader.reload();
+
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(),
+      modelsStore: new InMemoryModelsStore(),
+      modelsPath: null,
+      refreshOnCreate: false,
+    });
+
+    for (const provider of providers) {
+      modelRuntime.registerNativeProvider(provider.provider);
+    }
+
+    const { session, extensionsResult } = await createAgentSession({
+      cwd,
+      agentDir: agentDirectory,
+      modelRuntime,
+      model: providers[0].getModel(),
+      resourceLoader: loader,
+      sessionManager: options.sessionManager ?? SessionManager.inMemory(cwd),
+      settingsManager,
+      ...(options.tools === undefined ? {} : { tools: options.tools }),
+      ...(options.sessionStartEvent === undefined
+        ? {}
+        : { sessionStartEvent: options.sessionStartEvent }),
+    });
+
+    created = { session, extensionsResult };
+  } catch (error) {
+    writeAgentDirectory(previousAgentDirectory);
+
+    throw error;
   }
 
-  const loader = new DefaultResourceLoader({
-    cwd,
-    agentDir: agentDirectory,
-    settingsManager,
-    additionalExtensionPaths: options.extensionPaths ?? [],
-    additionalSkillPaths: options.skillPaths ?? [],
-    extensionFactories: options.extensionFactories ?? [],
-    noExtensions: true,
-    noSkills: true,
-    noPromptTemplates: true,
-    noThemes: true,
-  });
-
-  await loader.reload();
-
-  const modelRuntime = await ModelRuntime.create({
-    credentials: new InMemoryCredentialStore(),
-    modelsStore: new InMemoryModelsStore(),
-    modelsPath: null,
-    refreshOnCreate: false,
-  });
-
-  for (const provider of providers) {
-    modelRuntime.registerNativeProvider(provider.provider);
-  }
-
-  const { session, extensionsResult } = await createAgentSession({
-    cwd,
-    agentDir: agentDirectory,
-    modelRuntime,
-    model: providers[0].getModel(),
-    resourceLoader: loader,
-    sessionManager: options.sessionManager ?? SessionManager.inMemory(cwd),
-    settingsManager,
-    ...(options.tools === undefined ? {} : { tools: options.tools }),
-    ...(options.sessionStartEvent === undefined
-      ? {}
-      : { sessionStartEvent: options.sessionStartEvent }),
+  agentDirectoryOwners.set(created.session, {
+    agentDirectory,
+    previous: previousAgentDirectory,
   });
 
   registerCleanup(async () => {
-    await shutdownSession(session);
-
-    if (previousAgentDirectory === undefined) {
-      delete process.env.PI_CODING_AGENT_DIR;
-    } else {
-      process.env.PI_CODING_AGENT_DIR = previousAgentDirectory;
-    }
+    await shutdownSession(created.session);
   });
 
-  return { session, extensionsResult };
+  return created;
 };
 
 type BindOptions = Parameters<

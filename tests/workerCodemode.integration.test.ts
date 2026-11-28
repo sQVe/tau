@@ -85,8 +85,6 @@ const piAgentDirectory = (prefix: string): string => {
     vi.unstubAllEnvs();
   });
 
-  vi.stubEnv('PI_CODING_AGENT_DIR', directory);
-
   return directory;
 };
 
@@ -97,31 +95,35 @@ const seedAssignment = async (
 ): Promise<{ path: string; sessionFile: string }> => {
   const assignmentId = '3f9a2c1d-6b7e-4c2a-9d1f-0a1b2c3d4e5f';
   const sessionId = '11111111-1111-1111-1111-111111111111';
-  const path = assignmentPath(assignmentId);
-  const sessionFile = join(assignmentDirectory(assignmentId), `${sessionId}.jsonl`);
+  const assignmentRoot = assignmentDirectory(assignmentId, directory);
+  const path = assignmentPath(assignmentId, directory);
+  const sessionFile = join(assignmentRoot, `${sessionId}.jsonl`);
 
-  await writeAssignment({
-    version: 4,
-    assignmentId,
-    task: 'Inspect source.txt.',
-    acceptance: [],
-    label: null,
-    profile: profileName,
-    loadout,
-    routing: null,
-    packageSnapshot: null,
-    session: { id: sessionId, file: sessionFile },
-    parentSession: join(directory, 'parent.jsonl'),
-    cwd: directory,
-    parentTerminal: 'manager',
-    deadline: Date.now() + 30_000,
-    createdAt: Date.now(),
-    previousAssignmentId: null,
-    extensionPackages: null,
-    questions: [],
-    report: null,
-    fullCheck: null,
-  });
+  await writeAssignment(
+    {
+      version: 4,
+      assignmentId,
+      task: 'Inspect source.txt.',
+      acceptance: [],
+      label: null,
+      profile: profileName,
+      loadout,
+      routing: null,
+      packageSnapshot: null,
+      session: { id: sessionId, file: sessionFile },
+      parentSession: join(directory, 'parent.jsonl'),
+      cwd: directory,
+      parentTerminal: 'manager',
+      deadline: Date.now() + 30_000,
+      createdAt: Date.now(),
+      previousAssignmentId: null,
+      extensionPackages: null,
+      questions: [],
+      report: null,
+      fullCheck: null,
+    },
+    directory,
+  );
 
   return { path, sessionFile };
 };

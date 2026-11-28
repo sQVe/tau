@@ -142,7 +142,6 @@ export const runWorker = async (
     vi.unstubAllEnvs();
   });
 
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDirectory);
   vi.stubEnv('TAU_ROLE', 'worker');
   vi.stubEnv('HC_TERMINAL_ID', 'worker');
 
@@ -158,30 +157,34 @@ export const runWorker = async (
 
   const assignmentId = '3f9a2c1d-6b7e-4c2a-9d1f-0a1b2c3d4e5f';
   const sessionId = '11111111-1111-1111-1111-111111111111';
-  const sessionFile = join(assignmentDirectory(assignmentId), `${sessionId}.jsonl`);
+  const assignmentRoot = assignmentDirectory(assignmentId, agentDirectory);
+  const sessionFile = join(assignmentRoot, `${sessionId}.jsonl`);
 
-  await writeAssignment({
-    version: 4,
-    assignmentId,
-    task: 'Inspect the project.',
-    acceptance: [],
-    label: null,
-    profile: 'worker',
-    loadout,
-    routing: null,
-    packageSnapshot: null,
-    session: { id: sessionId, file: sessionFile },
-    parentSession: join(agentDirectory, 'parent.jsonl'),
-    cwd,
-    parentTerminal: 'manager',
-    deadline: Date.now() + 30_000,
-    createdAt: Date.now(),
-    previousAssignmentId: null,
-    extensionPackages: null,
-    questions: [],
-    report: null,
-    fullCheck: null,
-  });
+  await writeAssignment(
+    {
+      version: 4,
+      assignmentId,
+      task: 'Inspect the project.',
+      acceptance: [],
+      label: null,
+      profile: 'worker',
+      loadout,
+      routing: null,
+      packageSnapshot: null,
+      session: { id: sessionId, file: sessionFile },
+      parentSession: join(agentDirectory, 'parent.jsonl'),
+      cwd,
+      parentTerminal: 'manager',
+      deadline: Date.now() + 30_000,
+      createdAt: Date.now(),
+      previousAssignmentId: null,
+      extensionPackages: null,
+      questions: [],
+      report: null,
+      fullCheck: null,
+    },
+    agentDirectory,
+  );
 
   const hc = createHcFake();
 
@@ -191,7 +194,7 @@ export const runWorker = async (
       address: 'worker',
       state: 'live',
       parent: 'manager',
-      labels: { 'tau.assignment': assignmentPath(assignmentId) },
+      labels: { 'tau.assignment': assignmentPath(assignmentId, agentDirectory) },
     }),
   );
 

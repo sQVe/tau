@@ -193,7 +193,6 @@ const becomeWorker = (hc: HcSession, worker: WorkerSession): void => {
   }
 
   vi.stubEnv('TAU_ROLE', 'worker');
-  vi.stubEnv('PI_CODING_AGENT_DIR', worker.agentDirectory);
   vi.stubEnv('HC_TERMINAL_ID', worker.workerAddress);
 };
 

@@ -43,6 +43,19 @@ const assignmentWithSessionInFolder = (): Assignment => {
   return { ...fixture, session };
 };
 
+const assignmentWithSessionIn = (agentDirectory: string): Assignment => {
+  const fixture = JSON.parse(readFileSync(fixturePath('valid.json'), 'utf8')) as Assignment;
+  const sessionId = fixture.session.id;
+
+  return {
+    ...fixture,
+    session: {
+      id: sessionId,
+      file: join(assignmentDirectory(fixture.assignmentId, agentDirectory), `${sessionId}.jsonl`),
+    },
+  };
+};
+
 it('reads version 4 assignment unchanged', async () => {
   const path = fixturePath('valid.json');
   const before = readFileSync(path);
@@ -219,6 +232,20 @@ it('writes the assignment in a private folder and reads it back', async () => {
 
   expect(statSync(assignmentDirectory(assignment.assignmentId)).mode & 0o777).toBe(0o700);
   expect(await readAssignment(assignmentPath(assignment.assignmentId))).toEqual(assignment);
+});
+
+it('writes an assignment under a given agent directory without setting the environment', async () => {
+  const directory = temporaryDirectory(onTestFinished, 'tau-assignment-given-');
+  const assignment = assignmentWithSessionIn(directory);
+
+  await writeAssignment(assignment, directory);
+
+  expect(await readAssignment(assignmentPath(assignment.assignmentId, directory))).toEqual(
+    assignment,
+  );
+
+  expect(existsSync(assignmentDirectory(assignment.assignmentId, directory))).toBe(true);
+  expect(process.env.PI_CODING_AGENT_DIR).not.toBe(directory);
 });
 
 it('saves a full check declaration and reads it back', async () => {
