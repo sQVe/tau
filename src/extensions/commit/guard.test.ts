@@ -540,8 +540,8 @@ describe('guardToolCall', () => {
   });
 
   it.each([
-    ['flat', 'sh {-O,extglob}'],
-    ['nested', 'sh {{-O},extglob}'],
+    ['flat', 'sh {-o,extglob}'],
+    ['nested', 'sh {{-o},extglob}'],
   ])('allows a committing value of a %s brace option', (_label, command) => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 

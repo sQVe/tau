@@ -25,6 +25,8 @@ const table: { command: string; refused: boolean }[] = [
   { command: "bash -lc 'cd x; hc send t1 x'", refused: true },
   { command: "bash -onoclobber -c 'hc send t1 x'", refused: true },
   { command: "bash -ocdablevars -c 'hc send t1 x'", refused: true },
+  { command: 'sh -O x.sh y.sh', refused: true },
+  { command: 'bash -Os f.sh', refused: true },
   { command: `env -S '$SHELL -c "hc send t1 x"'`, refused: true },
   { command: 'sh -c "bash -c \'hc keys t1 enter\'"', refused: true },
   { command: '/usr/local/bin/hc send t1 x', refused: true },

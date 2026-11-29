@@ -67,8 +67,12 @@ it('reads the -c script only before a shell operand', () => {
 
 it('reads the script after a flag word that sets -c and takes a value', () => {
   expect(scriptOf(['bash', '-co', 'pipefail', 'cmd 2>/dev/null &'])).toBe('cmd 2>/dev/null &');
+});
 
-  expect(scriptOf(['bash', '-cO', 'pipefail', 'cmd'])).toBe('cmd');
+it('reports a shell option word with a capital O as unreadable', () => {
+  expect(shellScriptOf(['bash', '-cO', 'pipefail', 'cmd'])).toEqual({ kind: 'unreadable' });
+  expect(shellScriptOf(['bash', '-O', 'x.sh', 'y.sh'])).toEqual({ kind: 'unreadable' });
+  expect(shellScriptOf(['bash', '-Os', 'script.sh'])).toEqual({ kind: 'unreadable' });
 });
 
 it('reads the script after an option terminator that never names the script', () => {
