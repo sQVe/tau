@@ -24,6 +24,18 @@ export const git = async (cwd: string, ...commandArguments: string[]): Promise<s
   return stdout.trimEnd();
 };
 
+const registerTemporaryDirectoryCleanup = (
+  registerCleanup: RegisterCleanup,
+  directory: string,
+): void => {
+  trackTemporaryDirectory(directory);
+
+  registerCleanup(async () => {
+    await rm(directory, temporaryDirectoryRemovalOptions);
+    forgetTemporaryDirectory(directory);
+  });
+};
+
 // vite.config.ts sets the Git environment for every test process. The repository and the Git calls
 // of the code under test then ignore the developer's configuration.
 export const initializeRepositorySync = (directory: string): void => {
@@ -42,12 +54,7 @@ export const createTemporaryRepository = async (
 ): Promise<string> => {
   const repositoryDirectory = await mkdtemp(join(tmpdir(), prefix));
 
-  trackTemporaryDirectory(repositoryDirectory);
-
-  registerCleanup(async () => {
-    await rm(repositoryDirectory, temporaryDirectoryRemovalOptions);
-    forgetTemporaryDirectory(repositoryDirectory);
-  });
+  registerTemporaryDirectoryCleanup(registerCleanup, repositoryDirectory);
 
   await initializeRepository(repositoryDirectory);
 
@@ -59,12 +66,7 @@ export const createTemporaryBareRepository = async (
 ): Promise<string> => {
   const repositoryDirectory = await mkdtemp(join(tmpdir(), 'tau-bare-repository-'));
 
-  trackTemporaryDirectory(repositoryDirectory);
-
-  registerCleanup(async () => {
-    await rm(repositoryDirectory, temporaryDirectoryRemovalOptions);
-    forgetTemporaryDirectory(repositoryDirectory);
-  });
+  registerTemporaryDirectoryCleanup(registerCleanup, repositoryDirectory);
 
   await promisify(execFile)('git', ['init', '--quiet', '--bare'], { cwd: repositoryDirectory });
 
@@ -77,12 +79,7 @@ export const createTemporaryBareRoot = async (
 ): Promise<string> => {
   const rootDirectory = await mkdtemp(join(tmpdir(), 'tau-bare-root-'));
 
-  trackTemporaryDirectory(rootDirectory);
-
-  registerCleanup(async () => {
-    await rm(rootDirectory, temporaryDirectoryRemovalOptions);
-    forgetTemporaryDirectory(rootDirectory);
-  });
+  registerTemporaryDirectoryCleanup(registerCleanup, rootDirectory);
 
   await promisify(execFile)('git', ['init', '--quiet', '--bare', '.bare'], { cwd: rootDirectory });
   await writeFile(join(rootDirectory, '.git'), 'gitdir: .bare\n');

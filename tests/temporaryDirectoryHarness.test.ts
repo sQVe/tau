@@ -17,6 +17,20 @@ interface ChildResult {
 
 const harnessUrl = pathToFileURL(join(import.meta.dirname, 'temporaryDirectoryHarness.ts')).href;
 
+const readFailure = (error: unknown): ChildResult => {
+  if (typeof error !== 'object' || error === null) {
+    return { stdout: '', stderr: String(error), code: undefined };
+  }
+
+  const { stdout, stderr, code } = error as Record<string, unknown>;
+
+  return {
+    stdout: typeof stdout === 'string' ? stdout.trim() : '',
+    stderr: typeof stderr === 'string' ? stderr : '',
+    code: typeof code === 'number' ? code : undefined,
+  };
+};
+
 const runChild = async (source: string): Promise<ChildResult> => {
   try {
     const { stdout, stderr } = await promisify(execFile)(process.execPath, [
@@ -27,13 +41,7 @@ const runChild = async (source: string): Promise<ChildResult> => {
 
     return { stdout: stdout.trim(), stderr, code: 0 };
   } catch (error) {
-    const failure = error as { stdout?: string; stderr?: string; code?: number };
-
-    return {
-      stdout: (failure.stdout ?? '').trim(),
-      stderr: failure.stderr ?? '',
-      code: failure.code,
-    };
+    return readFailure(error);
   }
 };
 
@@ -108,7 +116,7 @@ it('reports a tracked directory it cannot remove without failing the process', a
 it('removes a real tracked directory when another tracked directory fails', async ({
   onTestFinished,
 }) => {
-  const { stdout: directory } = await runChild(
+  const { stdout: directory, code } = await runChild(
     `import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { trackTemporaryDirectory } from ${JSON.stringify(harnessUrl)}; const directory = mkdtempSync(join(tmpdir(), 'tau-harness-kept-')); trackTemporaryDirectory(${JSON.stringify(unremovableDirectory)}); trackTemporaryDirectory(directory); process.stdout.write(directory);`,
   );
 
@@ -116,6 +124,8 @@ it('removes a real tracked directory when another tracked directory fails', asyn
     rmSync(directory, { recursive: true, force: true });
   });
 
+  expect(code).toBe(0);
+  expect(directory).not.toBe('');
   expect(existsSync(directory)).toBe(false);
 });
 

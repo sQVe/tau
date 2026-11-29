@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { afterAll } from 'vitest';
 
+import { errorCode, errorMessage } from '../src/errors.ts';
+
 type Cleanup = () => Promise<void> | void;
 
 export type SuiteCleanup = (cleanup: Cleanup) => void;
@@ -34,17 +36,9 @@ sharedState[stateKey] = state;
 const trackedDirectories = state.trackedDirectories;
 const handledSignals = ['SIGHUP', 'SIGINT', 'SIGTERM'] as const;
 
-const errorCode = (error: unknown): string | undefined => {
-  if (typeof error !== 'object' || error === null || !('code' in error)) {
-    return undefined;
-  }
-
-  return String(error.code);
-};
-
 const describeRemovalFailure = ({ directory, error }: RemovalFailure): string => {
   const code = errorCode(error);
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   const reason = code === undefined ? message : `${code}: ${message}`;
 
   return `Could not remove tracked temporary directory ${JSON.stringify(directory)}: ${reason}`;

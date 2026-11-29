@@ -12,6 +12,12 @@ import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
 const executeFile = promisify(execFile);
 
+const runChildSource = async (source: string): Promise<string> => {
+  const { stdout } = await executeFile(process.execPath, ['--input-type=module', '--eval', source]);
+
+  return stdout.trim();
+};
+
 it('returns Git stdout with its leading space and without the trailing newline', async ({
   onTestFinished,
 }) => {
@@ -73,13 +79,9 @@ const repositoryUrl = pathToFileURL(join(import.meta.dirname, 'gitRepository.ts'
 it('removes a repository when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const { stdout } = await executeFile(process.execPath, [
-    '--input-type=module',
-    '--eval',
+  const directory = await runChildSource(
     `import { createTemporaryRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryRepository(() => {}, 'tau-repository-exit-'); process.stdout.write(directory);`,
-  ]);
-
-  const directory = stdout.trim();
+  );
 
   onTestFinished(() => {
     rmSync(directory, { recursive: true, force: true });
@@ -91,13 +93,9 @@ it('removes a repository when the process exits before cleanup runs', async ({
 it('removes a bare repository when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const { stdout } = await executeFile(process.execPath, [
-    '--input-type=module',
-    '--eval',
+  const directory = await runChildSource(
     `import { createTemporaryBareRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryBareRepository(() => {}); process.stdout.write(directory);`,
-  ]);
-
-  const directory = stdout.trim();
+  );
 
   onTestFinished(() => {
     rmSync(directory, { recursive: true, force: true });
