@@ -52,5 +52,26 @@ it('blocks a file whose +s may read standard input from an unresolvable path', (
 it('allows code after a separate shell option value without a commit', () => {
   const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
-  expect(guard("bash -O nocasematch -c 'git status'", directory)).toBeUndefined();
+  expect(guard("bash -o pipefail -c 'git status'", directory)).toBeUndefined();
+});
+
+it('blocks code after a capital -O word', () => {
+  expect(guard("bash -O nocasematch -c 'git status'", process.cwd())).toEqual(blocked);
+});
+
+it('blocks a script after a capital -O word', () => {
+  const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-shell-option-letters-');
+
+  writeFileSync(join(directory, 'x.sh'), 'git commit -m x\n');
+  writeFileSync(join(directory, 'y.sh'), 'echo harmless\n');
+
+  expect(guard('sh -O x.sh y.sh', directory)).toEqual(blocked);
+});
+
+it('blocks a committing extglob that a capital -O brace may run', () => {
+  const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-shell-option-letters-');
+
+  writeFileSync(join(directory, 'extglob'), 'git commit -m x\n');
+
+  expect(guard('sh {-O,extglob}', directory)).toEqual(blocked);
 });

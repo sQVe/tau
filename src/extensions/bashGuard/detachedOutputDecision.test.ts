@@ -6,7 +6,7 @@ import {
   loggedClose,
   nohupClose,
 } from '../../../tests/bashGuardCommands.js';
-import { blockReason, decideDetachedOutput } from './detachedOutputDecision.js';
+import { blockReason, decideDetachedOutput, unreadableReason } from './detachedOutputDecision.js';
 
 it.each<{ name: string; command: string; blocked: boolean }>([
   { name: 'a detached command that keeps stderr', command: 'cmd &', blocked: false },
@@ -169,6 +169,20 @@ it.each([
   const decision = decideDetachedOutput({ toolName: 'bash', command });
 
   expect(blockedOutputReason(decision)).toBe(blockReason);
+});
+
+it.each([
+  'bash -Os f.sh',
+  'bash -Os f.sh &',
+  'bash -O x.sh y.sh',
+  'bash -O extglob',
+  'bash -O extglob f.sh &',
+  "bash -Oc extglob 'cmd 2>/dev/null' &",
+  'bash -O extglob < f.sh',
+])('blocks a capital -O word as unreadable: %s', (command) => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableReason);
 });
 
 it('blocks the past nohup close whose stderr went to /dev/null', () => {

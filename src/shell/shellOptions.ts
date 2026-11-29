@@ -46,7 +46,14 @@ const markerOf = (word: string): '-' | '+' | undefined => {
   return word.startsWith('+') ? '+' : undefined;
 };
 
-const valueLetter = (letter: string | undefined): boolean => letter === 'o' || letter === 'O';
+const valueLetter = (letter: string | undefined): boolean => letter === 'o';
+
+// bash takes the next word as the value of a capital `-O` and then runs the word after it, while zsh
+// gives `-O` no value and runs the next word. The shells run different scripts and both run code, so
+// a word with a capital `O` in its letters is unreadable.
+const disputedValueLetter = 'O';
+
+const namesDisputedValue = (letters: string): boolean => letters.includes(disputedValueLetter);
 
 const firstValueIndex = (letters: string): number => {
   for (let index = 0; index < letters.length; index += 1) {
@@ -83,6 +90,10 @@ const stdinModeOf = (letters: string, marker: '-' | '+'): ShellStdinMode => {
 };
 
 const letterReading = (cluster: LetterCluster, marker: '-' | '+'): LetterReading => {
+  if (namesDisputedValue(cluster.letters)) {
+    return { kind: 'unreadable' };
+  }
+
   if (valuePositionIsDoubtful(cluster.letters)) {
     return { kind: 'unreadable' };
   }
