@@ -79,7 +79,7 @@ it('tells the lead to check its checkout and read a dead session diff', async ()
   );
 
   expect(collapsed).toContain(
-    "Before you take a dead session's commits, list the commits on the branch since its base with `git log --oneline <base>..HEAD`, where `<base>` is the base the stack check or the pull request reports. Read the diff of every commit with `git show <commit>`. Take only the changes the ticket asks for. A commit can carry unasked-for lines beside a real fix, such as a queue the ticket never asked for. Never take the commits wholesale.",
+    "Before you take a dead session's commits, list the commits on the branch since its base with `git log --oneline <base>..HEAD`. The stack check or the pull request reports `<base>`. Read the diff of every commit with `git show <commit>`. Take only the changes the ticket asks for. A commit can carry unasked-for lines beside a real fix, such as a queue the ticket never asked for. Never take the commits wholesale.",
   );
 });
 

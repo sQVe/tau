@@ -45,14 +45,14 @@ const descriptionExceptions: Readonly<Record<string, number>> = {};
 // ceiling. CI measures the pull request merged into its base branch, so rebase and measure again
 // when the base branch changes the prompt text.
 const sessionCeilings: Readonly<Record<string, number>> = {
-  lead: 73_008, // target 38,000
-  architect: 66_671,
-  worker: 30_380, // target 14,000
-  reviewer: 25_659, // target 11,000
-  checker: 25_812,
-  qa: 20_197, // target 9,000
-  browser: 17_821, // target 9,000
-  scout: 17_380, // target 9,000
+  lead: 72_990, // target 38,000
+  architect: 66_653,
+  worker: 30_362, // target 14,000
+  reviewer: 25_641, // target 11,000
+  checker: 25_794,
+  qa: 20_179, // target 9,000
+  browser: 17_803, // target 9,000
+  scout: 17_362, // target 9,000
 };
 
 const profileNames = ['worker', 'reviewer', 'checker', 'qa', 'browser', 'scout'];

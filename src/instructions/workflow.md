@@ -111,10 +111,10 @@ when you stop. Follow explicit user instructions and repository conventions over
   you decide. Wait for that worker to finish, or ask the user before you stop it. Do not start the
   batch while a worker runs in your checkout.
 - Before you take a dead session's commits, list the commits on the branch since its base with
-  `git log --oneline <base>..HEAD`, where `<base>` is the base the stack check or the pull request
-  reports. Read the diff of every commit with `git show <commit>`. Take only the changes the ticket
-  asks for. A commit can carry unasked-for lines beside a real fix, such as a queue the ticket never
-  asked for. Never take the commits wholesale.
+  `git log --oneline <base>..HEAD`. The stack check or the pull request reports `<base>`. Read the
+  diff of every commit with `git show <commit>`. Take only the changes the ticket asks for. A commit
+  can carry unasked-for lines beside a real fix, such as a queue the ticket never asked for. Never
+  take the commits wholesale.
 
 ## Report status in the user's terms
 
