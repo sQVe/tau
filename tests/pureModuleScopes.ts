@@ -795,7 +795,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     assignPattern(node.left, path);
 
-    if (node.left.type === 'Identifier') {
+    if (node.left.type === 'Identifier' && node.operator === '=') {
       const variable = variableOf(node.left);
 
       registerOwner(variable, node.right);
@@ -982,14 +982,22 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return variable === undefined ? undefined : collectEffect(variable);
   };
 
+  // A call statement may be awaited, and a TypeScript wrapper may surround either.
+  const calledByStatement = (node: ExpressionStatement): CallExpression | undefined => {
+    let value = unwrapExpression(node.expression);
+
+    while (value.type === 'AwaitExpression') {
+      value = unwrapExpression(value.argument);
+    }
+
+    return value.type === 'CallExpression' ? value : undefined;
+  };
+
   // A call runs its function's writes. Only a call statement that runs unconditionally makes them
   // definite; any other call can add a global value and clears nothing.
   const callStatement = (node: ExpressionStatement): void => {
-    if (node.expression.type !== 'CallExpression') {
-      return;
-    }
-
-    const effect = effectOfCall(node.expression);
+    const call = calledByStatement(node);
+    const effect = call === undefined ? undefined : effectOfCall(call);
 
     if (effect !== undefined) {
       applyEffect(effect, conditionalDepth === 0, node.start);

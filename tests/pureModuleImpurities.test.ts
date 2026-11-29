@@ -822,6 +822,18 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = { now: 1 };\nconst init = () => {\n  clock = globalThis.Date;\n};\nawait init();\nexport const read = clock.now;\n',
   },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nconst reset = () => {\n  clock = { now: 1 };\n};\nawait reset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a compound assignment from an alias',
+    source:
+      'let clock = { now: 1 };\nlet source = globalThis.Date;\nclock ||= source;\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {
