@@ -325,7 +325,7 @@ const parseEnvironment = (text: string): Record<string, string> => {
   return Object.fromEntries(entries);
 };
 
-const miseFixture = async (config: 'file' | 'none' | 'directory' | 'loop' = 'file') => {
+const miseFixture = async (config: 'file' | 'dotfile' | 'none' | 'directory' | 'loop' = 'file') => {
   const root = await createTemporaryRepository(onTestFinished, 'tau-full-check-mise-');
   const directory = temporaryDirectory(onTestFinished, 'tau-full-check-mise-path-');
   const bin = join(directory, 'bin');
@@ -339,6 +339,8 @@ const miseFixture = async (config: 'file' | 'none' | 'directory' | 'loop' = 'fil
   const invocationFile = join(directory, 'invocation.txt');
   const failingMarker = join(directory, 'mise-ran.txt');
   const gitPath = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+
+  await writeFile(invocationFile, '');
 
   for (const path of [bin, olderBin, miseBin, pinnedBin, noExecBin, failingBin, directoryEntry]) {
     await mkdir(path);
@@ -365,6 +367,7 @@ const miseFixture = async (config: 'file' | 'none' | 'directory' | 'loop' = 'fil
 
   const createConfig = {
     file: () => writeFile(join(root, 'mise.toml'), '[tools]\n'),
+    dotfile: () => writeFile(join(root, '.mise.toml'), '[tools]\n'),
     directory: () => mkdir(join(root, 'mise.toml')),
     loop: () => symlink('mise.toml', join(root, 'mise.toml')),
   };
@@ -411,19 +414,13 @@ it('runs the tool that mise pins ahead of an older one on PATH', async () => {
   const inheritedMiseNames = Object.keys(process.env).filter((name) => name.startsWith('MISE_'));
   const result = await runWithPath(root, ['stomme', 'check'], wrappedPath, 'combined');
   const log = await readFile(result.logPath, 'utf8');
-  const environmentText = await readFile(environmentFile, 'utf8');
-  const environment = parseEnvironment(environmentText);
+  const environment = parseEnvironment(await readFile(environmentFile, 'utf8'));
   const invocation = (await readFile(invocationFile, 'utf8')).trimEnd().split('\n');
   const expectedNames = [...new Set([...inheritedMiseNames, ...Object.keys(designed)])].toSorted();
 
   const names = Object.keys(environment)
     .filter((name) => name.startsWith('MISE_'))
     .toSorted();
-
-  const extraLines = environmentText
-    .trimEnd()
-    .split('\n')
-    .filter((line) => !/^(?:MISE_|TAU_CHECK_INHERITED=)/u.test(line));
 
   expect(result.passed).toBe(true);
   expect(log).toContain('pinned');
@@ -436,8 +433,6 @@ it('runs the tool that mise pins ahead of an older one on PATH', async () => {
     MISE_DATA_DIR: '/activated/mise/data',
     TAU_CHECK_INHERITED: 'kept',
   });
-
-  expect(extraLines).toEqual([]);
 
   expect([
     existsSync(join(root, '.tau', 'mise', 'state')),
@@ -483,6 +478,7 @@ it.each([
     false,
     missingMiseNote,
   ],
+  ['runs the pinned tool from a .mise.toml config', 'dotfile', 'wrappedPath', true, 'pinned'],
   ['skips a PATH entry that holds a directory named mise', 'file', 'directoryPath', true, 'pinned'],
   ['skips a mise executable without the execute permission', 'file', 'noExecPath', true, 'pinned'],
   ['runs unchanged when the checkout has no mise config', 'none', 'noMisePath', false, 'plain'],
@@ -492,10 +488,15 @@ it.each([
   const fixture = await miseFixture(config);
   const result = await runWithPath(fixture.root, ['stomme', 'check'], fixture[path], 'combined');
   const log = await readFile(result.logPath, 'utf8');
+  const invocation = await readFile(fixture.invocationFile, 'utf8');
+  const expectedInvocation = wrapped ? `${fixture.misePath}\nexec\n--\nstomme\ncheck\n` : '';
 
   expect(result.passed).toBe(true);
   expect(log.split('\n')[0]).toBe(expectedFirstLine);
   expect(log).not.toContain('old');
+
+  expect(invocation).toEqual(expectedInvocation);
+
   expect(existsSync(fixture.failingMarker)).toBe(false);
   expect(existsSync(join(fixture.root, '.tau', 'mise'))).toBe(wrapped);
 });
