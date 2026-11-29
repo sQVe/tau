@@ -274,7 +274,7 @@ it('does not report a local function that shadows a global effect call', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
-it('reports a call through an alias of a global effect member', () => {
+it('reports a global effect name shadowed by a non-function local', () => {
   const globalAlias = 'const fetch = globalThis.fetch;\nfetch();\n';
   const windowAlias = 'const fetch = window.fetch;\nfetch();\n';
 
