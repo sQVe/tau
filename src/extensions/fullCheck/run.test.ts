@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 
 import { onTestFinished, expect, it, vi } from 'vitest';
 
 import { createTemporaryRepository } from '../../../tests/gitRepository.js';
+import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
 import { groupState } from '../../process/process.js';
 import { defaultIdleLimitMilliseconds, runCheck } from './run.js';
 
@@ -17,6 +19,28 @@ const waitForGroupExit = async (groupId: number): Promise<void> => {
       setTimeout(resolve, 10);
     });
   }
+};
+
+const writeExecutable = async (path: string, source: string): Promise<void> => {
+  await writeFile(path, source, { mode: 0o755 });
+};
+
+const runWithPath = (root: string, argv: string[], path: string, output: 'combined' | 'report') => {
+  vi.stubEnv('PATH', path);
+
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+
+  return runCheck({
+    root,
+    argv,
+    signal: undefined,
+    onStarted: async () => {},
+    idleLimitMilliseconds: defaultIdleLimitMilliseconds,
+    stopGraceMilliseconds: testStopGraceMilliseconds,
+    output,
+  });
 };
 
 it('returns only after the command group is recorded, even when the command exits first', async () => {
@@ -276,4 +300,204 @@ it('sends no signal to the group after an idle stop returns', async () => {
 
   expect(result.idle).toBe(true);
   expect(signalled).toEqual([]);
+});
+
+// The shim writes only MISE_* and the test marker with builtins, so no secret reaches the file.
+const miseShim = (pinnedBin: string, invocationFile: string, environmentFile: string): string =>
+  `#!/bin/sh
+printf '%s\\n' "$0" "$@" > '${invocationFile}'
+set | while IFS= read -r line; do case "$line" in MISE_*=*|TAU_CHECK_INHERITED=*) printf '%s\\n' "$line" ;; esac; done > '${environmentFile}'
+shift 2
+PATH='${pinnedBin}':"$PATH" exec "$@"
+`;
+
+const missingMiseNote =
+  'Found mise.toml in the checkout, but no mise executable is on PATH. Running the command without mise.';
+
+const parseEnvironment = (text: string): Record<string, string> => {
+  const lines = text.split('\n').filter((line) => line.includes('='));
+
+  const entries = lines.map((line): [string, string] => {
+    const separator = line.indexOf('=');
+
+    return [line.slice(0, separator), line.slice(separator + 1)];
+  });
+
+  return Object.fromEntries(entries);
+};
+
+// A checkout with every PATH layout the search can meet, so a test varies only its PATH.
+const miseFixture = async (config: 'file' | 'none' | 'directory' | 'loop' = 'file') => {
+  const root = await createTemporaryRepository(onTestFinished, 'tau-full-check-mise-');
+  const directory = temporaryDirectory(onTestFinished, 'tau-full-check-mise-path-');
+  const bin = join(directory, 'bin');
+  const olderBin = join(directory, 'older');
+  const miseBin = join(directory, 'mise');
+  const pinnedBin = join(directory, 'pinned');
+  const noExecBin = join(directory, 'no-exec');
+  const failingBin = join(directory, 'failing');
+  const directoryEntry = join(directory, 'directory-entry');
+  const environmentFile = join(directory, 'environment.txt');
+  const invocationFile = join(directory, 'invocation.txt');
+  const failingMarker = join(directory, 'mise-ran.txt');
+  const gitPath = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+
+  for (const path of [bin, olderBin, miseBin, pinnedBin, noExecBin, failingBin, directoryEntry]) {
+    await mkdir(path);
+  }
+
+  await writeExecutable(join(bin, 'git'), `#!/bin/sh\nexec '${gitPath}' "$@"\n`);
+  await writeExecutable(join(bin, 'stomme'), "#!/bin/sh\nprintf 'plain\\n'\n");
+  await writeExecutable(join(olderBin, 'stomme'), "#!/bin/sh\nprintf 'old\\n'\nexit 1\n");
+  await writeExecutable(join(pinnedBin, 'stomme'), "#!/bin/sh\nprintf 'pinned\\n'\n");
+
+  await writeExecutable(
+    join(miseBin, 'mise'),
+    miseShim(pinnedBin, invocationFile, environmentFile),
+  );
+
+  await writeFile(join(noExecBin, 'mise'), '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+
+  await writeExecutable(
+    join(failingBin, 'mise'),
+    `#!/bin/sh\nprintf 'ran\\n' > '${failingMarker}'\nexit 1\n`,
+  );
+
+  await mkdir(join(directoryEntry, 'mise'));
+
+  const createConfig = {
+    file: () => writeFile(join(root, 'mise.toml'), '[tools]\n'),
+    directory: () => mkdir(join(root, 'mise.toml')),
+    loop: () => symlink('mise.toml', join(root, 'mise.toml')),
+  };
+
+  if (config !== 'none') {
+    await createConfig[config]();
+  }
+
+  return {
+    root,
+    bin,
+    environmentFile,
+    invocationFile,
+    failingMarker,
+    misePath: join(miseBin, 'mise'),
+    wrappedPath: `${miseBin}:${olderBin}:${bin}`,
+    noMisePath: `${failingBin}:${bin}`,
+    relativePath: `${relative(process.cwd(), failingBin)}:${bin}`,
+    directoryPath: `${directoryEntry}:${miseBin}:${bin}`,
+    noExecPath: `${noExecBin}:${miseBin}:${bin}`,
+  };
+};
+
+it('runs the tool that mise pins ahead of an older one on PATH', async () => {
+  const { root, misePath, wrappedPath, environmentFile, invocationFile } = await miseFixture();
+
+  // An activated developer shell already exports MISE_* variables.
+  vi.stubEnv('MISE_SHELL', 'bash');
+  vi.stubEnv('MISE_DATA_DIR', '/activated/mise/data');
+  vi.stubEnv('MISE_STATE_DIR', '/inherited/state');
+  vi.stubEnv('MISE_CACHE_DIR', '/inherited/cache');
+  vi.stubEnv('MISE_TRUSTED_CONFIG_PATHS', '/inherited/trusted');
+  vi.stubEnv('MISE_AUTO_INSTALL', 'true');
+  vi.stubEnv('TAU_CHECK_INHERITED', 'kept');
+
+  const designed = {
+    MISE_AUTO_INSTALL: 'false',
+    MISE_CACHE_DIR: join(root, '.tau', 'mise', 'cache'),
+    MISE_EXEC_AUTO_INSTALL: 'false',
+    MISE_STATE_DIR: join(root, '.tau', 'mise', 'state'),
+    MISE_TRUSTED_CONFIG_PATHS: root,
+  };
+
+  const inheritedMiseNames = Object.keys(process.env).filter((name) => name.startsWith('MISE_'));
+  const result = await runWithPath(root, ['stomme', 'check'], wrappedPath, 'combined');
+  const log = await readFile(result.logPath, 'utf8');
+  const environmentText = await readFile(environmentFile, 'utf8');
+  const environment = parseEnvironment(environmentText);
+  const invocation = (await readFile(invocationFile, 'utf8')).trimEnd().split('\n');
+  const expectedNames = [...new Set([...inheritedMiseNames, ...Object.keys(designed)])].toSorted();
+
+  const names = Object.keys(environment)
+    .filter((name) => name.startsWith('MISE_'))
+    .toSorted();
+
+  const extraLines = environmentText
+    .trimEnd()
+    .split('\n')
+    .filter((line) => !/^(?:MISE_|TAU_CHECK_INHERITED=)/u.test(line));
+
+  expect(result.passed).toBe(true);
+  expect(log).toContain('pinned');
+  expect(log).not.toContain('old');
+  expect(invocation).toEqual([misePath, 'exec', '--', 'stomme', 'check']);
+  expect(names).toEqual(expectedNames);
+
+  expect(environment).toMatchObject({
+    ...designed,
+    MISE_DATA_DIR: '/activated/mise/data',
+    TAU_CHECK_INHERITED: 'kept',
+  });
+
+  expect(extraLines).toEqual([]);
+
+  expect([
+    existsSync(join(root, '.tau', 'mise', 'state')),
+    existsSync(join(root, '.tau', 'mise', 'cache')),
+  ]).toEqual([true, true]);
+
+  for (const name of inheritedMiseNames) {
+    vi.stubEnv(name, undefined);
+  }
+
+  const plainResult = await runWithPath(root, ['stomme', 'check'], wrappedPath, 'combined');
+  const plainEnvironment = parseEnvironment(await readFile(environmentFile, 'utf8'));
+
+  const plainNames = Object.keys(plainEnvironment)
+    .filter((name) => name.startsWith('MISE_'))
+    .toSorted();
+
+  expect(plainResult.passed).toBe(true);
+  expect(plainNames).toEqual(Object.keys(designed));
+  expect(plainEnvironment['MISE_DATA_DIR']).toBeUndefined();
+});
+
+it('runs the configured command unchanged and notes a missing mise executable', async () => {
+  const { root, bin } = await miseFixture();
+
+  await writeFile(join(root, '.tool-versions'), 'github:sQVe/stomme 0.2.10\n');
+
+  const result = await runWithPath(root, ['stomme', 'check'], bin, 'report');
+  const log = await readFile(result.logPath, 'utf8');
+  const stdout = await readFile(result.stdoutPath ?? '', 'utf8');
+
+  expect(result.passed).toBe(true);
+  expect(log.split('\n')[0]).toBe(missingMiseNote);
+  expect(stdout).toContain('plain');
+  expect(stdout).not.toContain('Found');
+});
+
+it.each([
+  [
+    'ignores a mise executable in a relative PATH entry',
+    'file',
+    'relativePath',
+    false,
+    missingMiseNote,
+  ],
+  ['skips a PATH entry that holds a directory named mise', 'file', 'directoryPath', true, 'pinned'],
+  ['skips a mise executable without the execute permission', 'file', 'noExecPath', true, 'pinned'],
+  ['runs unchanged when the checkout has no mise config', 'none', 'noMisePath', false, 'plain'],
+  ['runs unchanged when mise.toml is a directory', 'directory', 'noMisePath', false, 'plain'],
+  ['runs unchanged when mise.toml cannot be inspected', 'loop', 'noMisePath', false, 'plain'],
+] as const)('%s', async (_name, config, path, wrapped, expectedFirstLine) => {
+  const fixture = await miseFixture(config);
+  const result = await runWithPath(fixture.root, ['stomme', 'check'], fixture[path], 'combined');
+  const log = await readFile(result.logPath, 'utf8');
+
+  expect(result.passed).toBe(true);
+  expect(log.split('\n')[0]).toBe(expectedFirstLine);
+  expect(log).not.toContain('old');
+  expect(existsSync(fixture.failingMarker)).toBe(false);
+  expect(existsSync(join(fixture.root, '.tau', 'mise'))).toBe(wrapped);
 });

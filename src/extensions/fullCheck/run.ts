@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
-import { fstatSync } from 'node:fs';
+import { accessSync, constants, fstatSync, statSync } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
+import { env } from 'node:process';
 
 import {
   checkStopGraceMilliseconds,
@@ -12,6 +13,7 @@ import {
 import type { GroupStop } from '../../process/process.js';
 import { ensureTauDirectory } from '../../tauDirectory.js';
 import { commandIsIdle } from './idleDecision.js';
+import { decideMiseSpawn } from './miseDecision.js';
 
 export interface CheckResult {
   passed: boolean;
@@ -63,6 +65,39 @@ const idlePollsPerLimit = 4;
 
 export const stdoutPathOf = (logPath: string): string => logPath.replace(/\.log$/u, '.stdout');
 
+const miseConfigFiles = ['mise.toml', '.mise.toml', '.tool-versions'] as const;
+
+const isRegularFile = (path: string): boolean => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const findMiseConfigFile = (root: string): string | undefined =>
+  miseConfigFiles.find((name) => isRegularFile(join(root, name)));
+
+// Reads absolute PATH entries only, because a relative entry would resolve against the check's
+// working directory rather than the caller's. Extensions cannot share this helper.
+const executableOnPath = (name: string): string | undefined => {
+  for (const directory of (env.PATH ?? '').split(delimiter)) {
+    const candidate = join(directory, name);
+
+    try {
+      if (isAbsolute(directory) && statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK);
+
+        return candidate;
+      }
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+
+  return undefined;
+};
+
 export const runCheck = async ({
   root,
   argv,
@@ -89,15 +124,42 @@ export const runCheck = async ({
   let idleMonitor: NodeJS.Timeout | undefined;
 
   try {
-    const [command = '', ...commandArguments] = argv;
+    const miseConfigFile = findMiseConfigFile(root);
+    const miseExecutable = miseConfigFile === undefined ? undefined : executableOnPath('mise');
+
+    const spawnPlan = decideMiseSpawn({
+      argv,
+      root,
+      miseConfigFile,
+      miseExecutable,
+      stateDirectory: join(root, '.tau', 'mise', 'state'),
+      cacheDirectory: join(root, '.tau', 'mise', 'cache'),
+    });
+
+    if (spawnPlan.environment !== undefined) {
+      await ensureTauDirectory(root, 'mise/state');
+      await ensureTauDirectory(root, 'mise/cache');
+    }
+
+    if (spawnPlan.note !== undefined) {
+      await log.write(`${spawnPlan.note}\n`);
+    }
+
+    const inheritedEnvironment = { ...env };
+
+    const environment =
+      spawnPlan.environment === undefined
+        ? undefined
+        : { ...inheritedEnvironment, ...spawnPlan.environment };
 
     const status = await new Promise<{ exitCode: number | null; signal: string | null }>(
       (resolve, reject) => {
         // A process group leader, so a cancel reaches the processes the command starts.
-        const child = spawn(command, commandArguments, {
+        const child = spawn(spawnPlan.command, spawnPlan.commandArguments, {
           cwd: root,
           stdio: ['ignore', stdoutFile?.fd ?? log.fd, log.fd],
           detached: true,
+          ...(environment === undefined ? {} : { env: environment }),
         });
 
         if (child.pid !== undefined) {

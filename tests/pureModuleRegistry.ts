@@ -56,6 +56,7 @@ export const pureModules = [
   'src/extensions/compaction/reminder.ts',
   'src/extensions/draftReview/reviewDecisions.ts',
   'src/extensions/fullCheck/idleDecision.ts',
+  'src/extensions/fullCheck/miseDecision.ts',
   'src/extensions/fullCheck/mutationVerdict.ts',
   'src/extensions/handBack/handBackDecision.ts',
   'src/extensions/handover/placement.ts',
