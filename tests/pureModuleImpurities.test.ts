@@ -406,18 +406,37 @@ it('does not report an effect member read on a destructured property that is not
   expect(impurities('src/pure/decide.ts', fromLoop, testRegistry)).toEqual([]);
 });
 
+it('reports an effect member read through a renamed binding', () => {
+  const alias = 'const clock = globalThis.Date;\nexport const read = clock.now;\n';
+  const renamed = 'const { process: proc } = globalThis;\nexport const read = proc.env;\n';
+
+  expect(impurities('src/pure/decide.ts', alias, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+  ]);
+
+  expect(impurities('src/pure/decide.ts', renamed, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: process.env',
+  ]);
+});
+
+it('reports an effect member read through a computed destructuring key', () => {
+  const source = "const { ['Date']: Date } = globalThis;\nexport const read = Date.now;\n";
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+  ]);
+});
+
 it('does not report an effect member read on a renamed or nested destructured binding', () => {
   const renamed = 'const { config: process } = globalThis;\nexport const read = process.env;\n';
 
   const nested = 'const { config: { process } } = globalThis;\nexport const read = process.env;\n';
 
   const element = 'const [process] = globalThis.list;\nexport const read = process.env;\n';
-  const other = 'const { process: proc } = globalThis;\nexport const read = proc.env;\n';
 
   expect(impurities('src/pure/decide.ts', renamed, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', nested, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', element, testRegistry)).toEqual([]);
-  expect(impurities('src/pure/decide.ts', other, testRegistry)).toEqual([]);
 });
 
 it('does not report a member call on a local object', () => {

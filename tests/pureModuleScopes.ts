@@ -41,30 +41,72 @@ export interface BindingScopes {
   takeLoopIterable: () => Expression | null;
 }
 
-const bindingNames = (
+// Reads `Date.now`, `Date['now']`, and `Date[`now`]` alike.
+const staticKey = (computed: boolean, key: PropertyKey): string | undefined => {
+  if (key.type === 'Identifier' && !computed) {
+    return key.name;
+  }
+
+  if (key.type === 'TemplateLiteral' && key.expressions.length === 0) {
+    return key.quasis[0]?.value.cooked ?? undefined;
+  }
+
+  return key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined;
+};
+
+export const propertyKey = ({ computed, property }: MemberExpression): string | undefined =>
+  staticKey(computed, property);
+
+const propertyPath = (path: string | undefined, key: string): string | undefined => {
+  if (path === undefined) {
+    return undefined;
+  }
+
+  return path === '' ? key : `${path}.${key}`;
+};
+
+// A pattern binds the property keys of its initializer, so the global path follows the keys, not
+// the local names. An array element or a rest binding has no key, so its path is unknown.
+const patternBindingPaths = (
   pattern: BindingPattern | BindingRestElement | ParamPattern | TSParameterProperty,
-): string[] => {
+  path: string | undefined,
+): { name: string; path: string | undefined }[] => {
   switch (pattern.type) {
     case 'Identifier':
-      return [pattern.name];
+      return [{ name: pattern.name, path }];
     case 'ObjectPattern':
-      return pattern.properties.flatMap((property) =>
-        property.type === 'RestElement'
-          ? bindingNames(property.argument)
-          : bindingNames(property.value),
-      );
+      return pattern.properties.flatMap((property) => {
+        if (property.type === 'RestElement') {
+          return patternBindingPaths(property.argument, undefined);
+        }
+
+        const key = staticKey(property.computed, property.key);
+        const bindingPath = key === undefined ? undefined : propertyPath(path, key);
+
+        return patternBindingPaths(property.value, bindingPath);
+      });
     case 'ArrayPattern':
-      return pattern.elements.flatMap((element) => (element === null ? [] : bindingNames(element)));
+      return pattern.elements.flatMap((element) =>
+        element === null ? [] : patternBindingPaths(element, undefined),
+      );
     case 'AssignmentPattern':
-      return bindingNames(pattern.left);
+      return patternBindingPaths(pattern.left, path);
     case 'RestElement':
-      return bindingNames(pattern.argument);
+      return patternBindingPaths(pattern.argument, undefined);
     case 'TSParameterProperty':
-      return bindingNames(pattern.parameter);
-    default:
-      return [];
+      return patternBindingPaths(pattern.parameter, path);
+
+    default: {
+      const unhandled: never = pattern;
+
+      return unhandled;
+    }
   }
 };
+
+const bindingNames = (
+  pattern: BindingPattern | BindingRestElement | ParamPattern | TSParameterProperty,
+): string[] => patternBindingPaths(pattern, undefined).map((binding) => binding.name);
 
 export const importedBindings = (program: Program): Set<string> =>
   new Set(
@@ -258,33 +300,12 @@ const rootName = (node: Expression): string | undefined => {
 };
 
 // Reads `Date.now` and `Date['now']` alike.
-export const propertyKey = ({ computed, property }: MemberExpression): string | undefined => {
-  if (property.type === 'Identifier' && !computed) {
-    return property.name;
-  }
 
-  if (property.type === 'TemplateLiteral' && property.expressions.length === 0) {
-    return property.quasis[0]?.value.cooked ?? undefined;
-  }
-
-  return property.type === 'Literal' && typeof property.value === 'string'
-    ? property.value
-    : undefined;
-};
-
-export const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
+const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
   bindings.kindOf(name) !== undefined && bindings.globalPathOf(name) !== name;
 
 const isGlobalObjectRoot = (bindings: BindingScopes, name: string | undefined): name is string =>
   name !== undefined && !isShadowedName(bindings, name) && globalObjects.has(name);
-
-const propertyPath = (path: string | undefined, key: string): string | undefined => {
-  if (path === undefined) {
-    return undefined;
-  }
-
-  return path === '' ? key : `${path}.${key}`;
-};
 
 // The global object itself is the empty path, so `globalThis.process` names the path `process`.
 const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): string | undefined => {
@@ -310,47 +331,6 @@ const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): str
   }
 
   return propertyPath(parent, key);
-};
-
-const patternKey = (key: PropertyKey): string | undefined => {
-  if (key.type === 'Identifier') {
-    return key.name;
-  }
-
-  return key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined;
-};
-
-// A pattern binds the property keys of its initializer, so the global path follows the keys, not
-// the local names. An array element or a rest binding has no key, so its path is unknown.
-const patternBindingPaths = (
-  pattern: BindingPattern | BindingRestElement,
-  path: string | undefined,
-): { name: string; path: string | undefined }[] => {
-  switch (pattern.type) {
-    case 'Identifier':
-      return [{ name: pattern.name, path }];
-    case 'ObjectPattern':
-      return pattern.properties.flatMap((property) => {
-        if (property.type === 'RestElement') {
-          return patternBindingPaths(property.argument, undefined);
-        }
-
-        const key = property.computed ? undefined : patternKey(property.key);
-        const propertyPathValue = key === undefined ? undefined : propertyPath(path, key);
-
-        return patternBindingPaths(property.value, propertyPathValue);
-      });
-    case 'ArrayPattern':
-      return pattern.elements.flatMap((element) =>
-        element === null ? [] : patternBindingPaths(element, undefined),
-      );
-    case 'AssignmentPattern':
-      return patternBindingPaths(pattern.left, path);
-    case 'RestElement':
-      return patternBindingPaths(pattern.argument, undefined);
-    default:
-      return [];
-  }
 };
 
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {

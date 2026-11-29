@@ -22,7 +22,6 @@ import {
   importedBindings,
   isEscapingObject,
   isFunctionValue,
-  isShadowedName,
   propertyKey,
 } from './pureModuleScopes.js';
 import type { BindingScopes } from './pureModuleScopes.js';
@@ -145,10 +144,27 @@ const isCurrentDate = (node: NewExpression): boolean =>
 const effectName = (name: string | undefined): string | undefined =>
   name !== undefined && effectMembers.has(name) ? name : undefined;
 
-const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const shadowed = node.object.type === 'Identifier' && isShadowedName(bindings, node.object.name);
+// A declared binding contributes the global path its value holds, and an undeclared name is the
+// global itself.
+const objectGlobalName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  if (node.object.type !== 'Identifier') {
+    return undefined;
+  }
 
-  return shadowed ? undefined : effectName(memberName(node));
+  const name = node.object.name;
+
+  return bindings.kindOf(name) === undefined ? name : bindings.globalPathOf(name);
+};
+
+const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  const object = objectGlobalName(bindings, node);
+  const key = propertyKey(node);
+
+  if (object === undefined || key === undefined) {
+    return undefined;
+  }
+
+  return effectName(`${object}.${key}`);
 };
 
 const globalEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
