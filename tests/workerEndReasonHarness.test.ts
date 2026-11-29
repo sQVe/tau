@@ -39,6 +39,18 @@ const table = [
     reason: 'Last failure in its session: a run ended with aborted.',
   },
   {
+    name: 'skips a blank error message',
+    session: sessionText([runError('   ')]),
+    since: 0,
+    reason: 'Last failure in its session: a run ended with error.',
+  },
+  {
+    name: 'names a failed tool call whose name is blank',
+    session: sessionText([failure({ toolName: ' ' })]),
+    since: 0,
+    reason: 'Last failure in its session: its tool call failed.',
+  },
+  {
     name: 'names a failed tool call with its text',
     session: sessionText([
       failure({
@@ -96,6 +108,21 @@ const table = [
     ]),
     since: Date.parse('2026-01-02T00:00:00.000Z'),
     reason: 'Last failure in its session: its bash call failed: the current assignment.',
+  },
+  {
+    name: 'reads the session state from the whole file, not from the assignment window',
+    session: sessionText([
+      recorded(
+        message({
+          role: 'assistant',
+          stopReason: 'stop',
+          content: [{ type: 'text', text: 'Done.' }],
+        }),
+        '2026-01-01T00:00:00.000Z',
+      ),
+    ]),
+    since: Date.parse('2026-01-02T00:00:00.000Z'),
+    reason: undefined,
   },
   {
     name: 'ignores a run that ended well',

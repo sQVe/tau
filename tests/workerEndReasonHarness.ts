@@ -40,11 +40,17 @@ const failedStopReason = (value: unknown): string | undefined => {
   return reason === 'error' || reason === 'aborted' ? reason : undefined;
 };
 
+const filledText = (value: unknown): string | undefined => {
+  const detail = text(value)?.trim();
+
+  return detail === undefined || detail === '' ? undefined : detail;
+};
+
 const failureText = (message: Record<string, unknown>): string | undefined => {
   const stopped = failedStopReason(message['stopReason']);
 
   if (message['role'] === 'assistant' && stopped !== undefined) {
-    const detail = text(message['errorMessage']);
+    const detail = filledText(message['errorMessage']);
 
     return detail === undefined
       ? `a run ended with ${stopped}`
@@ -55,7 +61,7 @@ const failureText = (message: Record<string, unknown>): string | undefined => {
     return undefined;
   }
 
-  const tool = text(message['toolName']) ?? 'tool';
+  const tool = filledText(message['toolName']) ?? 'tool';
   const detail = firstText(message['content']);
 
   return detail === undefined ? `its ${tool} call failed` : `its ${tool} call failed: ${detail}`;
@@ -108,8 +114,8 @@ export const workerEndReason = (sessionText: string, since: number): string | un
     return sentence(failure);
   }
 
-  const sawMessage = recorded.some(isMessageEntry);
-  const sawReadableMessage = recorded.some((entry) => readableMessage(entry) !== undefined);
+  const sawMessage = entries.some(isMessageEntry);
+  const sawReadableMessage = entries.some((entry) => readableMessage(entry) !== undefined);
 
   if (sawReadableMessage) {
     return undefined;
