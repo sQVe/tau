@@ -56,13 +56,13 @@ const isShellOptionWord = (word: string): boolean => word.length > 1 && startsLi
 
 const shellFlagsWith = (flags: ShellFlags, option: ShellOptionWord): ShellFlags => {
   if (option.kind === 'inlineCode') {
-    const stdin = option.stdin === 'absent' ? flags.stdin : option.stdin;
-
-    return { namesScript: true, stdin };
+    return { namesScript: true, stdin: flags.stdin };
   }
 
   if (option.kind === 'stdin') {
-    return { namesScript: flags.namesScript, stdin: option.enabled ? 'on' : 'off' };
+    const stdin = option.enabled ? 'on' : 'off';
+
+    return { namesScript: flags.namesScript, stdin };
   }
 
   return flags;

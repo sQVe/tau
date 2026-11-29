@@ -10,11 +10,12 @@ export type ShellStdinMode = 'on' | 'off' | 'absent';
 // What one shell option word does. `inlineCode` means the word turns on `c`, so the shell reads its
 // code from a word instead of a script file, and `attached` is the code the word carries after that
 // `c`. `value` takes the next word as its value. `plain` is an option word that changes neither.
+// An `inlineCode` word may also turn on `s`, as `-sc` does, but both guards run the `c` word first,
+// so the parser does not report that effect.
 export type ShellOptionWord =
   | {
       readonly kind: 'inlineCode';
       readonly attached: string | undefined;
-      readonly stdin: ShellStdinMode;
       readonly takesValue: boolean;
     }
   | { readonly kind: 'stdin'; readonly enabled: boolean; readonly takesValue: boolean }
@@ -84,8 +85,9 @@ const letterEffects = (cluster: LetterCluster, marker: '-' | '+'): LetterEffects
   }
 
   const code = cluster.letters.slice(inlineIndex + 1) + cluster.tail;
+  const attached = code === '' ? undefined : code;
 
-  return { attached: code === '' ? undefined : code, inline: true, stdin };
+  return { attached, inline: true, stdin };
 };
 
 export const classifyShellOption = (word: string): ShellOptionWord => {
@@ -108,7 +110,7 @@ export const classifyShellOption = (word: string): ShellOptionWord => {
   const effects = letterEffects(cluster, marker);
 
   if (effects.inline) {
-    return { kind: 'inlineCode', attached: effects.attached, stdin: effects.stdin, takesValue };
+    return { kind: 'inlineCode', attached: effects.attached, takesValue };
   }
 
   if (effects.stdin === 'absent') {
