@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { openTool, requestFor } from '../fixtures/openHarness.js';
+import { appCommands, openTool, requestFor } from '../fixtures/openHarness.js';
 import { recordSession, setup } from '../fixtures/toolHarness.js';
 import { openArchitect } from './open.js';
 
@@ -31,7 +31,9 @@ it('reports the preparation failure when the caller aborts during preparation', 
     requestFor(root, config.location, { ...runtime, exec, signal: controller.signal }),
   ).catch((error: unknown) => error);
 
+  expect(controller.signal.aborted).toBe(true);
   expect(failure).toBeInstanceOf(Error);
+  expect(appCommands(app)).toEqual(['ls']);
 
   expect(failure).not.toBe(cancellation);
 
