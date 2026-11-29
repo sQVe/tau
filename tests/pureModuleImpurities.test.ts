@@ -268,6 +268,49 @@ it('reports a global effect call and a crypto read', () => {
   ]);
 });
 
+it('reports a global effect call through a global object', () => {
+  const source =
+    'export const go = () => {\n  globalThis.fetch("x");\n  window.fetch("x");\n  global.fetch("x");\n  self.fetch("x");\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: fetch()',
+    'src/pure/decide.ts:3: fetch()',
+    'src/pure/decide.ts:4: fetch()',
+    'src/pure/decide.ts:5: fetch()',
+  ]);
+});
+
+it('reports a global effect member called through a global object', () => {
+  const source =
+    'export const go = () => {\n  globalThis.Date.now();\n  globalThis.crypto.randomUUID();\n  globalThis.process.env.HOME();\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+    'src/pure/decide.ts:3: crypto.randomUUID',
+    'src/pure/decide.ts:4: process.env',
+  ]);
+});
+
+it('does not report a member call on a local object', () => {
+  const objectSource = 'const handlers = { fetch: () => 1 };\nhandlers.fetch("x");\n';
+  const parameterSource = 'export const go = (handlers) => handlers.fetch("x");\n';
+
+  expect(impurities('src/pure/decide.ts', objectSource, testRegistry)).toEqual([]);
+  expect(impurities('src/pure/decide.ts', parameterSource, testRegistry)).toEqual([]);
+});
+
+it('does not report a member call on a local that shadows a global object', () => {
+  const source = 'const globalThis = { fetch: () => 1 };\nglobalThis.fetch("x");\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('does not report a computed member call on a global object', () => {
+  const source = 'export const go = (key) => globalThis[key]("x");\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report a local function that shadows a global effect call', () => {
   const source = 'const fetch = () => 1;\nfetch();\n';
 

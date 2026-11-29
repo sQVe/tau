@@ -18,6 +18,7 @@ import {
   declareVariables,
   enterBlockScope,
   enterFunctionScope,
+  globalRootName,
   importedBindings,
   isEscapingObject,
   isFunctionValue,
@@ -51,9 +52,21 @@ export const propertyKey = ({ computed, property }: MemberExpression): string | 
 export const memberName = (node: MemberExpression): string | undefined => {
   const key = propertyKey(node);
 
-  return node.object.type === 'Identifier' && key !== undefined
-    ? `${node.object.name}.${key}`
-    : undefined;
+  if (key === undefined) {
+    return undefined;
+  }
+
+  if (node.object.type === 'Identifier') {
+    return `${node.object.name}.${key}`;
+  }
+
+  if (node.object.type !== 'MemberExpression') {
+    return undefined;
+  }
+
+  const path = memberName(node.object);
+
+  return path === undefined ? undefined : `${path}.${key}`;
 };
 
 // Only a top-level `import type` or `export type` is erased. Under `verbatimModuleSyntax`, a
@@ -110,14 +123,52 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
-  const callee = node.callee.type === 'Identifier' ? node.callee.name : undefined;
+// The longest prefix that names an effect member, so `process.env.HOME` reports `process.env`.
+const effectMemberName = (member: string): string | undefined => {
+  const segments = member.split('.');
 
-  if (callee === undefined || bindings.kindOf(callee) === 'function') {
+  for (let length = segments.length; length > 0; length -= 1) {
+    const candidate = segments.slice(0, length).join('.');
+
+    if (effectMembers.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+};
+
+const memberCallProblem = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  const root = globalRootName(bindings, node);
+  const path = memberName(node);
+
+  if (root === undefined || path === undefined) {
     return undefined;
   }
 
-  return effectCalls.has(callee) ? `${callee}()` : undefined;
+  const member = path.slice(root.length + 1);
+
+  if (effectCalls.has(member)) {
+    return `${member}()`;
+  }
+
+  return effectMemberName(member);
+};
+
+const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
+  if (node.callee.type === 'Identifier') {
+    const callee = node.callee.name;
+
+    if (bindings.kindOf(callee) === 'function') {
+      return undefined;
+    }
+
+    return effectCalls.has(callee) ? `${callee}()` : undefined;
+  }
+
+  return node.callee.type === 'MemberExpression'
+    ? memberCallProblem(bindings, node.callee)
+    : undefined;
 };
 
 const isCurrentDate = (node: NewExpression): boolean =>
