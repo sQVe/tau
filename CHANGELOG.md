@@ -1,5 +1,13 @@
 # tau
 
+## 1.6.7
+
+### Patch Changes
+
+- [#868](https://github.com/sQVe/tau/pull/868)
+  [`d0e5cc1`](https://github.com/sQVe/tau/commit/d0e5cc11afc8d323b45e932f57af1c8ab2c29ad4) Thanks
+  [@sQVe](https://github.com/sQVe)! - Let assignment paths take an agent directory.
+
 ## 1.6.6
 
 ### Patch Changes
