@@ -172,7 +172,7 @@ export const moduleList: readonly ModuleDeclaration[] = [
   {
     name: 'wrapperAnalysis',
     entry: 'wrapperAnalysis/wrapperAnalysis',
-    publicFiles: ['wrapperAnalysis/envSplitString'],
+    publicFiles: ['wrapperAnalysis/envSplitString', 'wrapperAnalysis/wrapperTables'],
   },
 ];
 
