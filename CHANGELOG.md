@@ -1,5 +1,37 @@
 # tau
 
+## 1.6.15
+
+### Patch Changes
+
+- [#904](https://github.com/sQVe/tau/pull/904)
+  [`c856ce2`](https://github.com/sQVe/tau/commit/c856ce2758d1068ddb8140d87e24884da19624f7) Thanks
+  [@sQVe](https://github.com/sQVe)! - The bash guard now reads a shell's script from the
+  redirections that reach descriptor 0, including those set by an `exec` or an enclosing group, and
+  from a heredoc that a descriptor copy feeds to descriptor 0. `exec 0<script.sh; bash &` is blocked
+  as an unreadable script file, `bash 1>/dev/null 0<&1 &` is allowed because its stdin duplicates
+  the null device, and `bash 3<<'EOF' 0<&3 &` reads its heredoc body instead of reporting an
+  unreadable stdin.
+
+  A file opened for reading now records its access, because every write to it fails. Stderr
+  redirected from a read-opened file counts as a hidden failure: `cmd 2>/dev/null 2<log &` and
+  `cmd 2<log &` are blocked. A file opened read-write stays a writable log, so `cmd 2<>log &` is
+  allowed.
+
+- [#907](https://github.com/sQVe/tau/pull/907)
+  [`41b8628`](https://github.com/sQVe/tau/commit/41b86285dbfd1209bc82cefbc27d76e5643440a7) Thanks
+  [@sQVe](https://github.com/sQVe)! - The bash guard now reads a backgrounded shell's script from a
+  heredoc it inherits, from a group redirection such as `{ bash; } <<EOF &` or from an earlier
+  `exec 0<<EOF`. It blocks those shapes when the heredoc body hides a failure, and still allows them
+  when the body is `true`.
+
+- [#901](https://github.com/sQVe/tau/pull/901)
+  [`a12333e`](https://github.com/sQVe/tau/commit/a12333e22ff2fe7cced027d51576d48cdcf8b559) Thanks
+  [@sQVe](https://github.com/sQVe)! - Keep the shell guard files under their size signals. The bash
+  guard decision test file now holds one file per behaviour, with its shared helpers in
+  `tests/bashGuardCommands.ts`, and the wrapper option tables live in
+  `src/wrapperAnalysis/wrapperTables.ts`. No behaviour changes.
+
 ## 1.6.14
 
 ### Patch Changes
