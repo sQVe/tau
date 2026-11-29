@@ -27,8 +27,6 @@ interface ShortOption {
   tail: string;
 }
 
-// A file operand carries only its names, because the caller decides the codes and whether
-// standard input may be code.
 type ResolvedModeStep =
   | { readonly kind: 'mode'; readonly mode: InlineMode | StdinMode }
   | { readonly kind: 'file'; readonly names: string[] }
