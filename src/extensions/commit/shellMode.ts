@@ -400,6 +400,9 @@ const unresolvedModeStep = (words: string[], index: number, names: string[]): Un
   return { kind: 'words', file, codes: operand.code === undefined ? [] : [operand.code] };
 };
 
+const stdinMayBeCode = (state: ModeState): boolean =>
+  state.optionMayBeCode || state.stdin === 'stdinOrFile';
+
 // `--` ends option scanning only while it is active. A candidate recorded before it stays a
 // candidate and `--` is data for that candidate. Otherwise the next word is a file operand, and
 // the words after it are positional arguments, never code.
@@ -411,13 +414,12 @@ const modeAtDoubleDash = (
   state: ModeState,
 ): ShellMode => {
   const name = words[index + 1];
-  const stdinMayBeCode = state.optionMayBeCode || state.stdin === 'stdinOrFile';
 
   if (names.length > 0) {
     const candidates = name === undefined ? names : [...names, name];
     const nextCodes = name === undefined ? codes : copyCodes(codes, [name]);
 
-    return fileMode(candidates, nextCodes.values, namesMayBeCode(names) || stdinMayBeCode);
+    return fileMode(candidates, nextCodes.values, namesMayBeCode(names) || stdinMayBeCode(state));
   }
 
   if (name === undefined) {
@@ -434,7 +436,7 @@ const modeAtDoubleDash = (
 
   const candidates = words.slice(index + 1, Math.min(end + 1, words.length));
 
-  return fileMode(candidates, codes.values, end >= words.length || stdinMayBeCode);
+  return fileMode(candidates, codes.values, end >= words.length || stdinMayBeCode(state));
 };
 
 // A file candidate from an ambiguous word still runs when a later word decides the mode, so keep it
@@ -445,7 +447,7 @@ const candidatesWithMode = (names: string[], mode: ShellMode, state: ModeState):
   }
 
   if (mode.kind === 'inline') {
-    return fileMode(names, mode.codes, state.optionMayBeCode || state.stdin === 'stdinOrFile');
+    return fileMode(names, mode.codes, stdinMayBeCode(state));
   }
 
   if (mode.kind === 'stdin') {
@@ -527,11 +529,7 @@ const unresolvedOptionStep = (
 };
 
 const fileOperandMode = (names: string[], codes: Codes, state: ModeState): ShellMode =>
-  fileMode(
-    names,
-    codes.values,
-    namesMayBeCode(names) || state.optionMayBeCode || state.stdin === 'stdinOrFile',
-  );
+  fileMode(names, codes.values, namesMayBeCode(names) || stdinMayBeCode(state));
 
 // An unresolved mode word either names a file operand itself or keeps the scan going as a
 // possible option.
