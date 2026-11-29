@@ -361,7 +361,11 @@ it('registers no tool whose parameters reach an argument object through $ref', a
 
 it('pins the local schema keyword sets to the production sets', () => {
   expect([...localMapKeywords].toSorted()).toEqual([...schemaMapKeywords].toSorted());
-  expect([...propertyNameMapKeywords]).toEqual(expect.arrayContaining([...localMapKeywords]));
+
+  expect([...propertyNameMapKeywords].toSorted()).toEqual(
+    ['$defs', 'definitions', 'dependencies', 'dependentSchemas', ...localMapKeywords].toSorted(),
+  );
+
   expect([...localArrayKeywords].toSorted()).toEqual([...schemaArrayKeywords].toSorted());
   expect([...localValueKeywords].toSorted()).toEqual([...schemaValueKeywords].toSorted());
   expect([...localUnassertedKeywords].toSorted()).toEqual([...schemaUnassertedKeywords].toSorted());
