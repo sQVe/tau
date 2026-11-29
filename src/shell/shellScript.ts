@@ -27,11 +27,14 @@ type ShellOperand =
 
 // A `-c` flag names a script only when it is not the value of an `-o`/`-O` option earlier in the
 // same word, as `bash -oc cmd` means `-o c` and takes `cmd` as a script file. An `-s` flag makes the
-// shell read its script from standard input, so the operands after it are positional parameters. A
-// word that sets both, as `-sc` does, names the script, because bash runs the `-c` word.
+// shell read its script from standard input, so the operands after it are positional parameters, and
+// a later `+s` turns that off again. A word that sets both, as `-sc` does, names the script, because
+// bash runs the `-c` word.
+type StdinFlag = 'on' | 'off' | 'absent';
+
 interface ShellFlags {
   readonly namesScript: boolean;
-  readonly readsStdin: boolean;
+  readonly stdin: StdinFlag;
 }
 
 const shellNames: ReadonlySet<string> = new Set([
@@ -59,31 +62,34 @@ const isShellOptionWord = (word: string): boolean => word.length > 1 && startsLi
 export const takesShellOptionValue = (word: string): boolean =>
   shellValueOptions.has(word) || /^[-+][a-zA-Z]*[oO]$/u.test(word);
 
+// A `-` prefixed word enables its letters; a `+` prefixed word disables them.
+const enablingOption = (word: string): boolean => word.startsWith('-');
+
 const shellFlagsOf = (word: string): ShellFlags => {
   let namesScript = false;
-  let readsStdin = false;
+  let stdin: StdinFlag = 'absent';
 
   const scansFlags = startsLikeOption(word) && !word.startsWith('--');
   const letters = scansFlags ? word.slice(1) : '';
-  const enablesStdin = word.startsWith('-');
+  const enabling = enablingOption(word);
 
   for (const letter of letters) {
     if (letter === 'o' || letter === 'O') {
       break;
     }
 
-    if (letter === 'c') {
+    if (letter === 'c' && enabling) {
       namesScript = true;
 
       break;
     }
 
-    if (letter === 's' && enablesStdin) {
-      readsStdin = true;
+    if (letter === 's') {
+      stdin = enabling ? 'on' : 'off';
     }
   }
 
-  return { namesScript, readsStdin };
+  return { namesScript, stdin };
 };
 
 const shellOperand = (operand: string, flags: ShellFlags): ShellOperand | undefined => {
@@ -91,13 +97,12 @@ const shellOperand = (operand: string, flags: ShellFlags): ShellOperand | undefi
     return { kind: 'script', script: operand };
   }
 
-  return flags.readsStdin ? undefined : { kind: 'file', path: operand };
+  return flags.stdin === 'on' ? undefined : { kind: 'file', path: operand };
 };
 
 const shellOptionOperand = (words: readonly string[]): ShellOperand | undefined => {
   let index = 0;
-  let namesScript = false;
-  let readsStdin = false;
+  let flags: ShellFlags = { namesScript: false, stdin: 'absent' };
 
   while (index < words.length) {
     const word = words[index] ?? '';
@@ -110,18 +115,21 @@ const shellOptionOperand = (words: readonly string[]): ShellOperand | undefined 
         return undefined;
       }
 
-      return shellOperand(operand, { namesScript, readsStdin });
+      return shellOperand(operand, flags);
     }
 
     if (!isShellOptionWord(word)) {
-      return shellOperand(word, { namesScript, readsStdin });
+      return shellOperand(word, flags);
     }
 
     const consumesValue = takesShellOptionValue(word);
-    const flags = shellFlagsOf(word);
+    const wordFlags = shellFlagsOf(word);
 
-    namesScript ||= flags.namesScript;
-    readsStdin ||= flags.readsStdin;
+    flags = {
+      namesScript: flags.namesScript || wordFlags.namesScript,
+      stdin: wordFlags.stdin === 'absent' ? flags.stdin : wordFlags.stdin,
+    };
+
     index += consumesValue ? 2 : 1;
   }
 

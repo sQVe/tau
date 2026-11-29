@@ -20,6 +20,10 @@ describe('detachesProcess', () => {
     expect(detachesProcess(['command', '-v', 'env', '-S', `\${SHELL}`])).toBe(false);
   });
 
+  it('fails closed on an unreadable env split value before a lookup', () => {
+    expect(detachesProcess(['env', '-S', `\${SHELL}`, 'command', '-v', 'env'])).toBe(true);
+  });
+
   it('keeps a setsid fork that runs before a lookup', () => {
     expect(detachesProcess(['setsid', '-f', 'command', '-v', 'env', '-S', `\${SHELL}`])).toBe(true);
 

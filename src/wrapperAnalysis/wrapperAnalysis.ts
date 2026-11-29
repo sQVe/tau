@@ -14,6 +14,7 @@ export interface CommandStart {
   // The index of the word the shell runs as the command, or the word count when none follows.
   readonly index: number;
   readonly wrappers: readonly { readonly name: string; readonly index: number }[];
+  // Only the wrappers before a lookup run; a later wrapper is only the name the lookup reports.
   readonly runningWrapperCount: number;
   readonly lookup: boolean;
 }
@@ -454,6 +455,7 @@ export const detachesProcess = (words: readonly string[]): boolean => {
     return true;
   }
 
+  // A lookup names a command instead of running it, so an unreadable value after it runs nothing.
   return expanded.unreadable && !lookup;
 };
 

@@ -469,7 +469,7 @@ export const unreadableReason =
   'This bash command has an `env -S` value that depends on the environment, so the guard cannot tell whether it hides a failure. Write the value out in full, or write its output to a log file such as `> /tmp/<name>.log 2>&1` and read it before reporting the effect.';
 
 export const scriptFileReason =
-  'This bash command runs a shell script file that the guard cannot inspect, so a hidden failure cannot be ruled out. Run the script command directly.';
+  'This bash command runs a shell script file that the guard cannot inspect, so a hidden failure cannot be ruled out. Read the script and run its commands in this bash command instead. Running the script file stays blocked.';
 
 export const decideDetachedOutput = (facts: DetachedOutputFacts): DetachedOutputDecision => {
   if (facts.toolName !== 'bash' || typeof facts.command !== 'string') {
