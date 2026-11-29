@@ -7,6 +7,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { declinedExec } from '../../../tests/declinedExecFake.js';
 import { createTemporaryRepository, git } from '../../../tests/gitRepository.js';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
+import { sharedWaitMilliseconds, waitFor } from '../../../tests/waitHarness.js';
 import { createMutationCheckTool } from './mutationTool.js';
 import { createFullCheckTool } from './tool.js';
 
@@ -19,27 +20,6 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 const toolKinds: { name: ToolKind }[] = [{ name: 'full_check' }, { name: 'mutation_check' }];
 
 const passReport = { version: 1, mode: 'changed', status: 'pass', survivors: [], unmutated: [] };
-
-const sharedWaitMilliseconds = 20_000;
-
-const waitFor = async (
-  condition: () => Promise<boolean> | boolean,
-  waitingFor: string,
-  deadline: number,
-) => {
-  try {
-    await vi.waitFor(
-      async () => {
-        if (!(await condition())) {
-          throw new Error(`Waiting for ${waitingFor}.`);
-        }
-      },
-      { timeout: Math.max(deadline - Date.now(), 0), interval: 10 },
-    );
-  } catch (error) {
-    throw new Error(`Timed out waiting for ${waitingFor}.`, { cause: error });
-  }
-};
 
 const commandSource = (
   counter: string,
@@ -167,7 +147,6 @@ setInterval(() => { if (fs.existsSync(${JSON.stringify(gate)})) process.exit(0);
 it.each(toolKinds)(
   '$name reuses a passing record before it waits for the repository lock',
   async ({ name }) => {
-    const deadline = Date.now() + sharedWaitMilliseconds;
     const state = await fixture(name);
     const started = join(state.directory, `started-${name}`);
     const holderGate = join(state.directory, `holder-gate-${name}`);
@@ -181,6 +160,8 @@ it.each(toolKinds)(
       await writeFile(holderGate, '');
       await holder.catch(() => undefined);
     });
+
+    const deadline = Date.now() + sharedWaitMilliseconds;
 
     await waitFor(
       () => existsSync(started),
@@ -220,7 +201,6 @@ it.each(toolKinds)(
 it.each(toolKinds)(
   '$name waits for another checkout using the user repository lock scope',
   async ({ name }) => {
-    const deadline = Date.now() + sharedWaitMilliseconds;
     const state = await fixture(name);
     const started = join(state.directory, `started-${name}`);
     const holderGate = join(state.directory, `holder-gate-${name}`);
@@ -233,6 +213,8 @@ it.each(toolKinds)(
       await writeFile(holderGate, '');
       await holder.catch(() => undefined);
     });
+
+    const deadline = Date.now() + sharedWaitMilliseconds;
 
     await waitFor(
       () => existsSync(started),
@@ -265,7 +247,6 @@ it.each(toolKinds)(
 it.each(toolKinds)(
   '$name reuses a passing record saved by a call that finished while it waited',
   async ({ name }) => {
-    const deadline = Date.now() + sharedWaitMilliseconds;
     const state = await fixture(name);
 
     await state.configure({ gate: true });
@@ -276,6 +257,8 @@ it.each(toolKinds)(
       await writeFile(state.gate, '');
       await running.catch(() => undefined);
     });
+
+    const deadline = Date.now() + sharedWaitMilliseconds;
 
     await waitFor(
       async () => (await state.runCount()) === 1,

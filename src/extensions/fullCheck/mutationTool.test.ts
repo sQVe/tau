@@ -6,6 +6,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { declinedExec } from '../../../tests/declinedExecFake.js';
 import { createTemporaryRepository, git } from '../../../tests/gitRepository.js';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
+import { sharedWaitMilliseconds, waitFor } from '../../../tests/waitHarness.js';
 import { createMutationCheckTool } from './mutationTool.js';
 import { createFullCheckTool } from './tool.js';
 
@@ -151,27 +152,6 @@ const fixture = async () => {
     runCount,
     receivedArguments,
   };
-};
-
-const sharedWaitMilliseconds = 20_000;
-
-const waitFor = async (
-  condition: () => Promise<boolean> | boolean,
-  waitingFor: string,
-  deadline: number,
-) => {
-  try {
-    await vi.waitFor(
-      async () => {
-        if (!(await condition())) {
-          throw new Error(`Waiting for ${waitingFor}.`);
-        }
-      },
-      { timeout: Math.max(deadline - Date.now(), 0), interval: 10 },
-    );
-  } catch (error) {
-    throw new Error(`Timed out waiting for ${waitingFor}.`, { cause: error });
-  }
 };
 
 const textOf = (result: { content: { type: string; text?: string }[] }): string => {
@@ -409,8 +389,6 @@ it.each<{ name: string; base: string; message: (root: string) => string }>([
 });
 
 it('waits on the lock of a running mutation check for a full check of the same repository', async () => {
-  const deadline = Date.now() + sharedWaitMilliseconds;
-
   const { directory, gate, configure, configureFullCheck, context, run, runCount } =
     await fixture();
 
@@ -419,6 +397,8 @@ it('waits on the lock of a running mutation check for a full check of the same r
   await configureFullCheck([process.execPath, '-e', '0']);
 
   const mutation = run();
+
+  const deadline = Date.now() + sharedWaitMilliseconds;
 
   await waitFor(
     async () => (await runCount()) === 1,
@@ -455,7 +435,6 @@ it('waits on the lock of a running mutation check for a full check of the same r
 });
 
 it('waits on the lock of a running full check for a mutation check of the same repository', async () => {
-  const deadline = Date.now() + sharedWaitMilliseconds;
   const { directory, gate, configure, configureFullCheck, context, run } = await fixture();
 
   await configure(passReport, 0);
@@ -473,6 +452,8 @@ it('waits on the lock of a running full check for a mutation check of the same r
     exec: declinedExec,
     pollMilliseconds: 10,
   }).execute('call', {}, undefined, undefined, context as never);
+
+  const deadline = Date.now() + sharedWaitMilliseconds;
 
   await waitFor(
     async () => {
