@@ -21,15 +21,31 @@ it('answers tab.new with the space it was given', async () => {
 });
 
 it('fails a tab.new without a space instead of inventing one', async () => {
-  await expect(replyTo(['tab.new', '--folder', '/work/repo'])).rejects.toThrow(
-    'tab.new needs --space',
-  );
+  const fake = createHerdrAppFake();
+
+  await expect(
+    fake.exec('herdr-app', ['do', 'tab.new', '--folder', '/work/repo'], undefined),
+  ).rejects.toThrow('tab.new needs --space');
+
+  expect(fake.calls).toEqual([]);
+
+  const lookup = await fake.exec('hc', ['get', '--json', '--', 't-new'], undefined);
+
+  expect(lookup.code).toBe(3);
 });
 
 it('fails a tab.new whose space value is another flag', async () => {
-  await expect(replyTo(['tab.new', '--space', '--folder', '/work/repo'])).rejects.toThrow(
-    'tab.new --space needs a value, got the flag --folder',
-  );
+  const fake = createHerdrAppFake();
+
+  await expect(
+    fake.exec('herdr-app', ['do', 'tab.new', '--space', '--folder', '/work/repo'], undefined),
+  ).rejects.toThrow('tab.new --space needs a value, got the flag --folder');
+
+  expect(fake.calls).toEqual([]);
+
+  const lookup = await fake.exec('hc', ['get', '--json', '--', 't-new'], undefined);
+
+  expect(lookup.code).toBe(3);
 });
 
 it('answers space.new with a launch reply', async () => {
@@ -48,6 +64,15 @@ it('lists the spaces it was given with no tabs', async () => {
   expect(JSON.parse(result.stdout)).toEqual({
     spaces: [{ id: 'sp-1', name: 'platform', folder: '/work/repo', machine: 'build-2', tabs: [] }],
   });
+});
+
+it('lists the spaces for an ls that carries an argv', async () => {
+  const fake = createHerdrAppFake();
+
+  const result = await fake.exec('herdr-app', ['ls', '--argv', 'not json'], undefined);
+
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ spaces: [] });
 });
 
 it('counts a space launch and a tab launch and not a pane split', async () => {
@@ -79,6 +104,18 @@ it('refuses an hc get without a terminal address', async () => {
   await expect(fake.exec('hc', ['get', '--json', '--'], undefined)).rejects.toThrow(
     'hc get needs a terminal address',
   );
+
+  expect(fake.calls).toEqual([]);
+});
+
+it('refuses an hc get with no -- delimiter instead of reading a flag as the address', async () => {
+  const fake = createHerdrAppFake();
+
+  await expect(fake.exec('hc', ['get', '--json'], undefined)).rejects.toThrow(
+    'hc get needs a terminal address',
+  );
+
+  expect(fake.calls).toEqual([]);
 });
 
 it('reports a terminal it did not start as not_found', async () => {
@@ -156,9 +193,25 @@ it('fails a launch whose --folder value is another flag', async () => {
     ),
   ).rejects.toThrow('herdr-app fake received a launch without --folder or -C');
 
+  expect(fake.calls).toEqual([]);
+
   const lookup = await fake.exec('hc', ['get', '--json', '--', 't-new'], undefined);
 
   expect(lookup.code).toBe(3);
+});
+
+it('fails a space.new with a malformed --argv before recording the call', async () => {
+  const fake = createHerdrAppFake();
+
+  await expect(
+    fake.exec(
+      'herdr-app',
+      ['do', 'space.new', '--name', 'ticket-1', '--folder', '/work/repo', '--argv', 'not json'],
+      undefined,
+    ),
+  ).rejects.toThrow('herdr-app fake received malformed --argv JSON: not json');
+
+  expect(fake.calls).toEqual([]);
 });
 
 it('fails a malformed --argv instead of reporting no foreground', async () => {
@@ -183,6 +236,8 @@ it.each(['{}', '7', '[1,2]'])(
     await expect(
       fake.exec('herdr-app', ['do', 'pane.split', '--pane', 'p-1', '--argv', argv], undefined),
     ).rejects.toThrow(`herdr-app fake received a --argv that is not a list of strings: ${argv}`);
+
+    expect(fake.calls).toEqual([]);
 
     const lookup = await fake.exec('hc', ['get', '--json', '--', 't-new'], undefined);
 

@@ -110,10 +110,14 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-const callProblem = (node: CallExpression): string | undefined => {
+const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
   const callee = node.callee.type === 'Identifier' ? node.callee.name : undefined;
 
-  return callee !== undefined && effectCalls.has(callee) ? `${callee}()` : undefined;
+  if (callee === undefined || bindings.kindOf(callee) === 'function') {
+    return undefined;
+  }
+
+  return effectCalls.has(callee) ? `${callee}()` : undefined;
 };
 
 const isCurrentDate = (node: NewExpression): boolean =>
@@ -133,7 +137,7 @@ const effectVisitors = (
     }
   },
   CallExpression: (node) => {
-    const problem = callProblem(node);
+    const problem = callProblem(bindings, node);
 
     if (problem !== undefined) {
       at(node.start, problem);

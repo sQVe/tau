@@ -259,7 +259,19 @@ const annotationKeywords: ReadonlySet<string> = new Set([
   'title',
 ]);
 
-export const referencePaths = (value: unknown, path: string): string[] => {
+const propertyNameMapKeywords: ReadonlySet<string> = new Set([
+  '$defs',
+  'definitions',
+  'dependencies',
+  'dependentSchemas',
+  'patternProperties',
+  'properties',
+]);
+
+const referencePaths = (value: unknown, path: string): string[] => {
+  const propertyMapReferencePaths = (map: Record<string, unknown>, mapPath: string): string[] =>
+    Object.entries(map).flatMap(([name, child]) => referencePaths(child, `${mapPath}/${name}`));
+
   if (Array.isArray(value)) {
     return value.flatMap((item, index) => referencePaths(item, `${path}/${index}`));
   }
@@ -272,12 +284,19 @@ export const referencePaths = (value: unknown, path: string): string[] => {
     .filter((key) => key in value)
     .map((key) => `${path}/${key}`);
 
-  return [
-    ...own,
-    ...Object.entries(value)
-      .filter(([key]) => !annotationKeywords.has(key))
-      .flatMap(([key, child]) => referencePaths(child, `${path}/${key}`)),
-  ];
+  const nested = Object.entries(value)
+    .filter(([key]) => !annotationKeywords.has(key))
+    .flatMap(([key, child]) => {
+      const childPath = `${path}/${key}`;
+
+      if (propertyNameMapKeywords.has(key) && isRecord(child)) {
+        return propertyMapReferencePaths(child, childPath);
+      }
+
+      return referencePaths(child, childPath);
+    });
+
+  return [...own, ...nested];
 };
 
 it('does not treat a $ref inside an annotation value as a reference', () => {
@@ -286,6 +305,50 @@ it('does not treat a $ref inside an annotation value as a reference', () => {
 
 it('reports a $ref under a combining keyword', () => {
   expect(referencePaths({ anyOf: [{ $ref: '#/$defs/x' }] }, 'tool')).toEqual(['tool/anyOf/0/$ref']);
+});
+
+it.each([
+  {
+    name: 'a property',
+    schema: { properties: { default: { $ref: '#/$defs/x' } } },
+    expected: ['tool/properties/default/$ref'],
+  },
+  {
+    name: 'a definition',
+    schema: { $defs: { title: { $ref: '#/$defs/x' } } },
+    expected: ['tool/$defs', 'tool/$defs/title/$ref'],
+  },
+  {
+    name: 'a legacy definition',
+    schema: { definitions: { title: { $ref: '#/$defs/x' } } },
+    expected: ['tool/definitions', 'tool/definitions/title/$ref'],
+  },
+  {
+    name: 'a pattern property',
+    schema: { patternProperties: { default: { $ref: '#/$defs/x' } } },
+    expected: ['tool/patternProperties/default/$ref'],
+  },
+  {
+    name: 'a dependency',
+    schema: { dependencies: { default: { $ref: '#/$defs/x' } } },
+    expected: ['tool/dependencies/default/$ref'],
+  },
+  {
+    name: 'a dependent schema',
+    schema: { dependentSchemas: { title: { $ref: '#/$defs/x' } } },
+    expected: ['tool/dependentSchemas/title/$ref'],
+  },
+])(
+  'reports a reference under $name whose name is an annotation keyword',
+  ({ schema, expected }) => {
+    expect(referencePaths(schema, 'tool')).toEqual(expected);
+  },
+);
+
+it('does not treat a keyword-named property as a reference', () => {
+  const schema = { properties: { $ref: { type: 'string' } } };
+
+  expect(referencePaths(schema, 'tool')).toEqual([]);
 });
 
 it('registers no tool whose parameters reach an argument object through $ref', async () => {
@@ -298,6 +361,11 @@ it('registers no tool whose parameters reach an argument object through $ref', a
 
 it('pins the local schema keyword sets to the production sets', () => {
   expect([...localMapKeywords].toSorted()).toEqual([...schemaMapKeywords].toSorted());
+
+  expect([...propertyNameMapKeywords].toSorted()).toEqual(
+    ['$defs', 'definitions', 'dependencies', 'dependentSchemas', ...localMapKeywords].toSorted(),
+  );
+
   expect([...localArrayKeywords].toSorted()).toEqual([...schemaArrayKeywords].toSorted());
   expect([...localValueKeywords].toSorted()).toEqual([...schemaValueKeywords].toSorted());
   expect([...localUnassertedKeywords].toSorted()).toEqual([...schemaUnassertedKeywords].toSorted());

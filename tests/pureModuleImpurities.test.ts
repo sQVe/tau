@@ -268,6 +268,25 @@ it('reports a global effect call and a crypto read', () => {
   ]);
 });
 
+it('does not report a local function that shadows a global effect call', () => {
+  const source = 'const fetch = () => 1;\nfetch();\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('reports a global effect name shadowed by a non-function local', () => {
+  const globalAlias = 'const fetch = globalThis.fetch;\nfetch();\n';
+  const windowAlias = 'const fetch = window.fetch;\nfetch();\n';
+
+  expect(impurities('src/pure/decide.ts', globalAlias, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: fetch()',
+  ]);
+
+  expect(impurities('src/pure/decide.ts', windowAlias, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: fetch()',
+  ]);
+});
+
 it('reports an inline type specifier as a runtime load', () => {
   const source =
     "import { type Task } from '../tasks.js';\nexport type { Facts } from '../facts.js';\nexport const read = (task: Task) => task;\n";

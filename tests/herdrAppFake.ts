@@ -12,7 +12,9 @@ import type { ExecCall, ExecFake } from './execFake.js';
 
 export type HerdrAppCommand = 'ls' | 'pane.split' | 'space.new' | 'tab.new';
 
-type LaunchCommand = Extract<HerdrAppCommand, 'space.new' | 'tab.new'>;
+type LaunchCommand = Extract<HerdrAppCommand, 'pane.split' | 'space.new' | 'tab.new'>;
+
+type SpaceOrTabCommand = Extract<HerdrAppCommand, 'space.new' | 'tab.new'>;
 
 type HerdrAppSpace = Omit<HerdrSpace, 'machine'> & { machine?: string | null };
 
@@ -40,6 +42,16 @@ const commands = new Set<HerdrAppCommand>(['ls', 'pane.split', 'space.new', 'tab
 
 const isHerdrAppCommand = (value: string | undefined): value is HerdrAppCommand =>
   isCommandOf(commands, value);
+
+const launchCommands = new Set<LaunchCommand>(['pane.split', 'space.new', 'tab.new']);
+
+const isLaunchCommand = (value: string | undefined): value is LaunchCommand =>
+  isCommandOf(launchCommands, value);
+
+const spaceOrTabCommands = new Set<SpaceOrTabCommand>(['space.new', 'tab.new']);
+
+const isSpaceOrTabCommand = (value: string | undefined): value is SpaceOrTabCommand =>
+  isCommandOf(spaceOrTabCommands, value);
 
 const commandOf = (
   command: string,
@@ -72,7 +84,7 @@ const listedSpaces = (spaces: HerdrAppFakeOptions['spaces']) =>
     tabs: [],
   }));
 
-const tabReply = (commandArguments: readonly string[]): string => {
+const tabSpaceOf = (commandArguments: readonly string[]): string => {
   const space = argumentAfter(commandArguments, '--space');
 
   if (space === undefined) {
@@ -83,8 +95,11 @@ const tabReply = (commandArguments: readonly string[]): string => {
     throw new Error(`tab.new --space needs a value, got the flag ${space}`);
   }
 
-  return launchReply(space);
+  return space;
 };
+
+const tabReply = (commandArguments: readonly string[]): string =>
+  launchReply(tabSpaceOf(commandArguments));
 
 // Every launch answers with the same terminal, `t-new`, so the fake models one terminal at a time.
 // A test that needs two live terminals must override the reply.
@@ -177,6 +192,18 @@ const startedForegroundOf = (
   return { pid: 1, name: 'pi', argv: ['pi', ...modelArguments], cwd };
 };
 
+const launchForegroundOf = (
+  key: LaunchCommand,
+  commandArguments: readonly string[],
+): StartedForeground | undefined => {
+  if (key === 'tab.new') {
+    // A tab.new without a space is refused before the fake records the call.
+    tabSpaceOf(commandArguments);
+  }
+
+  return startedForegroundOf(commandArguments);
+};
+
 const liveReply = (address: string, foreground: StartedForeground | undefined): string => {
   const reply =
     foreground === undefined ? { address, state: 'live' } : { address, state: 'live', foreground };
@@ -197,26 +224,34 @@ const notFoundExitCode = 3;
 
 export type HerdrAppKey = HerdrAppCommand | typeof getKey;
 
+const keyOf = (command: string, commandArguments: readonly string[]): HerdrAppKey | undefined => {
+  if (command === 'hc' && commandArguments[0] === getKey) {
+    return getKey;
+  }
+
+  return commandOf(command, commandArguments);
+};
+
+const getAddressOf = (commandArguments: readonly string[]): string => {
+  const address = argumentAfter(commandArguments, '--');
+
+  if (address === undefined || address === '') {
+    throw new Error('hc get needs a terminal address');
+  }
+
+  return address;
+};
+
 export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<HerdrAppKey> => {
   const startedForegrounds = new Map<string, StartedForeground>();
   const startedTerminals = new Set<string>();
 
   const execFake = createExecFake<HerdrAppKey>({
-    keyOf: (command, commandArguments) =>
-      command === 'hc' && commandArguments[0] === getKey
-        ? getKey
-        : commandOf(command, commandArguments),
+    keyOf,
     handlerFor: (key) => {
       if (key === getKey) {
         return (commandArguments) => {
-          const delimiter = commandArguments.indexOf('--');
-
-          const address =
-            delimiter === -1 ? commandArguments.at(-1) : commandArguments[delimiter + 1];
-
-          if (address === undefined || address === '') {
-            throw new Error('hc get needs a terminal address');
-          }
+          const address = getAddressOf(commandArguments);
 
           const foreground = startedForegrounds.get(address);
 
@@ -247,10 +282,13 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
   });
 
   const exec: Exec = async (command, commandArguments, execOptions) => {
-    // Resolve a malformed launch before the inner fake records it, so a test mistake fails at the
-    // fake boundary without a half-applied launch.
-    const launchForeground =
-      command === 'herdr-app' ? startedForegroundOf(commandArguments) : undefined;
+    const key = keyOf(command, commandArguments);
+
+    const foreground = isLaunchCommand(key) ? launchForegroundOf(key, commandArguments) : undefined;
+
+    if (key === getKey) {
+      getAddressOf(commandArguments);
+    }
 
     const result = await execFake.exec(command, commandArguments, execOptions);
 
@@ -258,8 +296,6 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
       const terminal = terminalFromReply(result.stdout);
 
       if (terminal !== undefined) {
-        const foreground = launchForeground;
-
         startedTerminals.add(terminal);
 
         if (foreground === undefined) {
@@ -276,15 +312,11 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
   return { ...execFake, exec };
 };
 
-const launchCommands = new Set<LaunchCommand>(['space.new', 'tab.new']);
-
-const isLaunchCommand = (value: string | undefined): value is LaunchCommand =>
-  isCommandOf(launchCommands, value);
-
 export const commandArgumentsOf = (calls: readonly ExecCall[]): string[][] =>
   calls.map(({ commandArguments }) => commandArguments);
 
 export const spaceOrTabLaunchesOf = (fake: ExecFake<HerdrAppCommand>): ExecCall[] =>
   fake.calls.filter(
-    ({ commandArguments }) => commandArguments[0] === 'do' && isLaunchCommand(commandArguments[1]),
+    ({ commandArguments }) =>
+      commandArguments[0] === 'do' && isSpaceOrTabCommand(commandArguments[1]),
   );
