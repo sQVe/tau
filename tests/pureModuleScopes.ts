@@ -52,6 +52,7 @@ interface Frame {
   node: FunctionNode | undefined;
   owner: Variable | undefined;
   possible: Map<Variable, string[]>;
+  suspended: boolean;
 }
 
 interface FunctionEffect {
@@ -74,6 +75,7 @@ export interface ScopeFacts {
   exitConditional: () => void;
   exitList: () => void;
   exitLoop: () => void;
+  suspend: () => void;
   candidateGlobalPathsOf: (node: Identifier) => string[];
   definiteGlobalPathOf: (node: Identifier) => string | undefined;
   kindOf: (node: Identifier) => BindingKind | undefined;
@@ -318,6 +320,7 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   ArrowFunctionExpression: facts.enterFunction,
   'ArrowFunctionExpression:exit': facts.exit,
   AssignmentExpression: facts.assignExpression,
+  AwaitExpression: facts.suspend,
   BlockStatement: facts.enterList,
   'BlockStatement:exit': facts.exitList,
   ConditionalExpression: facts.enterConditional,
@@ -396,6 +399,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       node: undefined,
       owner: undefined,
       possible: new Map(),
+      suspended: false,
     },
   ];
 
@@ -590,7 +594,8 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   const inBodyList = (frame: Frame): boolean =>
     frame.body === undefined || currentList() === frame.body;
 
-  const writeTop = (frame: Frame): boolean => conditionalDepth === 0 && inBodyList(frame);
+  const writeTop = (frame: Frame): boolean =>
+    !frame.suspended && conditionalDepth === 0 && inBodyList(frame);
 
   const applyDefinite = (variable: Variable, path: string | undefined, at: number): void => {
     const frame = currentFrame();
@@ -837,7 +842,20 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effect;
   };
 
+  // A write after a function suspends may run after the calling code, so the check cannot prove it
+  // ran before a read in the caller.
+  const suspend = (): void => {
+    if (currentFrame().node !== undefined) {
+      currentFrame().suspended = true;
+    }
+  };
+
   const recordEffect = (frame: Frame): void => {
+    // A generator call returns an iterator without running the body, so it writes nothing.
+    if (frame.node?.generator === true) {
+      return;
+    }
+
     if (frame.owner === undefined && frame.node === undefined) {
       return;
     }
@@ -871,6 +889,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       node,
       owner: owners.get(node) ?? named,
       possible: new Map(),
+      suspended: false,
     });
   };
 
@@ -1050,6 +1069,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     exitLoop,
     kindOf,
     pathOfValue,
+    suspend,
   };
 
   return facts;

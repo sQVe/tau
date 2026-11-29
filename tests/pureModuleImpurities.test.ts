@@ -894,6 +894,42 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = globalThis.Date;\n(function () {\n  const reset = () => {\n    clock = { now: 1 };\n  };\n})();\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after a called generator literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\n(function* () {\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a called generator literal assigns a global',
+    source:
+      'let clock = { now: 1 };\n(function* () {\n  clock = globalThis.Date;\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a called generator clears the alias',
+    source:
+      'let clock = globalThis.Date;\nfunction* reset() {\n  clock = { now: 1 };\n}\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a literal writes after an await',
+    source:
+      'let clock = globalThis.Date;\n(async function () {\n  await tick();\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after a called async function writes after an await',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a called async function writes before an await',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  clock = { now: 1 };\n  await tick();\n}\nreset();\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {
