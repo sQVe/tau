@@ -8,15 +8,13 @@ import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 
 import { createTemporaryRepository, git } from './gitRepository.js';
+import { runNodeSource } from './nodeSourceHarness.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
+// Repository cases start up to 3 Git processes; the exit tests start one Node child.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const executeFile = promisify(execFile);
-
-const runChildSource = async (source: string): Promise<string> => {
-  const { stdout } = await executeFile(process.execPath, ['--input-type=module', '--eval', source]);
-
-  return stdout.trim();
-};
 
 it('returns Git stdout with its leading space and without the trailing newline', async ({
   onTestFinished,
@@ -79,7 +77,7 @@ const repositoryUrl = pathToFileURL(join(import.meta.dirname, 'gitRepository.ts'
 it('removes a repository when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const directory = await runChildSource(
+  const { stdout: directory, code } = await runNodeSource(
     `import { createTemporaryRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryRepository(() => {}, 'tau-repository-exit-'); process.stdout.write(directory);`,
   );
 
@@ -87,13 +85,15 @@ it('removes a repository when the process exits before cleanup runs', async ({
     rmSync(directory, { recursive: true, force: true });
   });
 
+  expect(code).toBe(0);
+  expect(directory).not.toBe('');
   expect(existsSync(directory)).toBe(false);
 });
 
 it('removes a bare repository when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const directory = await runChildSource(
+  const { stdout: directory, code } = await runNodeSource(
     `import { createTemporaryBareRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryBareRepository(() => {}); process.stdout.write(directory);`,
   );
 
@@ -101,5 +101,7 @@ it('removes a bare repository when the process exits before cleanup runs', async
     rmSync(directory, { recursive: true, force: true });
   });
 
+  expect(code).toBe(0);
+  expect(directory).not.toBe('');
   expect(existsSync(directory)).toBe(false);
 });

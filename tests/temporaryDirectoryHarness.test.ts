@@ -1,49 +1,18 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
+import { runNodeSource } from './nodeSourceHarness.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
-interface ChildResult {
-  stdout: string;
-  stderr: string;
-  code: number | undefined;
-}
+// Each case starts one Node child process.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const harnessUrl = pathToFileURL(join(import.meta.dirname, 'temporaryDirectoryHarness.ts')).href;
-
-const readFailure = (error: unknown): ChildResult => {
-  if (typeof error !== 'object' || error === null) {
-    return { stdout: '', stderr: String(error), code: undefined };
-  }
-
-  const { stdout, stderr, code } = error as Record<string, unknown>;
-
-  return {
-    stdout: typeof stdout === 'string' ? stdout.trim() : '',
-    stderr: typeof stderr === 'string' ? stderr : '',
-    code: typeof code === 'number' ? code : undefined,
-  };
-};
-
-const runChild = async (source: string): Promise<ChildResult> => {
-  try {
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
-      '--input-type=module',
-      '--eval',
-      source,
-    ]);
-
-    return { stdout: stdout.trim(), stderr, code: 0 };
-  } catch (error) {
-    return readFailure(error);
-  }
-};
 
 const unremovableDirectory = 'tau-harness-unremovable-\0path';
 
@@ -92,7 +61,7 @@ it('removes the directory when the registered cleanup runs', () => {
 it('removes a tracked directory when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const { stdout: directory } = await runChild(
+  const { stdout: directory, code } = await runNodeSource(
     `import { temporaryDirectory } from ${JSON.stringify(harnessUrl)}; process.stdout.write(temporaryDirectory(() => {}, 'tau-harness-exit-'));`,
   );
 
@@ -100,11 +69,13 @@ it('removes a tracked directory when the process exits before cleanup runs', asy
     rmSync(directory, { recursive: true, force: true });
   });
 
+  expect(code).toBe(0);
+  expect(directory).not.toBe('');
   expect(existsSync(directory)).toBe(false);
 });
 
 it('reports a tracked directory it cannot remove without failing the process', async () => {
-  const { stderr, code } = await runChild(
+  const { stderr, code } = await runNodeSource(
     `import { trackTemporaryDirectory } from ${JSON.stringify(harnessUrl)}; trackTemporaryDirectory(${JSON.stringify(unremovableDirectory)});`,
   );
 
@@ -116,7 +87,7 @@ it('reports a tracked directory it cannot remove without failing the process', a
 it('removes a real tracked directory when another tracked directory fails', async ({
   onTestFinished,
 }) => {
-  const { stdout: directory, code } = await runChild(
+  const { stdout: directory, code } = await runNodeSource(
     `import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { trackTemporaryDirectory } from ${JSON.stringify(harnessUrl)}; const directory = mkdtempSync(join(tmpdir(), 'tau-harness-kept-')); trackTemporaryDirectory(${JSON.stringify(unremovableDirectory)}); trackTemporaryDirectory(directory); process.stdout.write(directory);`,
   );
 

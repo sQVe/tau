@@ -1,0 +1,33 @@
+import { expect, it, vi } from 'vitest';
+
+import { runNodeSource } from './nodeSourceHarness.js';
+
+// Each test starts a Node child process.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
+it('returns trimmed stdout, stderr, and code 0 when the source succeeds', async () => {
+  const result = await runNodeSource(
+    "process.stdout.write(' output \\n'); process.stderr.write('warning');",
+  );
+
+  expect(result.stdout).toBe('output');
+  expect(result.stderr).toBe('warning');
+  expect(result.code).toBe(0);
+});
+
+it('returns the exit code and stderr when the source exits nonzero', async () => {
+  const result = await runNodeSource(
+    "process.stderr.write('source failed'); process.exitCode = 3;",
+  );
+
+  expect(result.stderr).toContain('source failed');
+  expect(result.code).toBe(3);
+});
+
+it('names the cause in stderr when the call fails without stderr text', async () => {
+  const result = await runNodeSource('a\0b');
+
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain('must be a string without null bytes');
+  expect(result.code).toBeUndefined();
+});
