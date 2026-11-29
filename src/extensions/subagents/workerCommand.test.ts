@@ -7,12 +7,7 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
 import { skillTools } from '../../skillTools.js';
 import { fixtureLoadout } from './fixtures/loadout.js';
-import {
-  workerArguments,
-  workerCommand,
-  workerEnvironment,
-  workerExtensionEntries,
-} from './workerCommand.js';
+import { workerArguments, workerCommand, workerEnvironment } from './workerCommand.js';
 import { workerStartMessage } from './workerStart.js';
 
 afterEach(() => {
@@ -23,6 +18,16 @@ const agentDirectory = '/agent';
 const sessionFile = '/records/session.jsonl';
 const scratchDirectory = '/agent/tmp/ws/3f9a2c1d';
 const assignmentFolder = '/agent/tau/checkout/assignments/one';
+
+const entryPoints = {
+  redaction: fileURLToPath(
+    new URL('../toolResultRedaction/toolResultRedaction.ts', import.meta.url),
+  ),
+  guard: fileURLToPath(new URL('./workerBashGuard.ts', import.meta.url)),
+  worker: fileURLToPath(new URL('./workerExtension.ts', import.meta.url)),
+  inbox: fileURLToPath(new URL('../inbox/inbox.ts', import.meta.url)),
+  record: fileURLToPath(new URL('../verification/workerRecord.ts', import.meta.url)),
+};
 
 const environmentFor = (input: NodeJS.ProcessEnv) =>
   workerEnvironment(input, agentDirectory, scratchDirectory, assignmentFolder);
@@ -151,29 +156,27 @@ it('ends the Pi arguments with the start message after the extension flags', () 
 it('loads every built-in extension entry point behind an -e flag', () => {
   const commandLine = workerArguments(sessionFile, fixtureLoadout('/tmp'), [], skillTools);
 
-  for (const entry of workerExtensionEntries()) {
-    expect(commandLine[commandLine.indexOf(entry) - 1]).toBe('-e');
-  }
+  const flaggedEntries = commandLine.flatMap((argument, index) => {
+    const entry = commandLine[index + 1];
+
+    return argument === '-e' && entry !== undefined ? [entry] : [];
+  });
+
+  expect(flaggedEntries).toEqual(Object.values(entryPoints));
 });
 
 it('loads the inbox extension without saved Tau settings', () => {
   const commandLine = workerArguments(sessionFile, fixtureLoadout('/tmp'), [], skillTools);
-  const inboxPath = fileURLToPath(new URL('../inbox/inbox.ts', import.meta.url));
 
-  expect(commandLine[commandLine.indexOf(inboxPath) - 1]).toBe('-e');
+  expect(commandLine[commandLine.indexOf(entryPoints.inbox) - 1]).toBe('-e');
 });
 
 it('loads the tool result redaction extension before the bash guard', () => {
   const commandLine = workerArguments(sessionFile, fixtureLoadout('/tmp'), [], skillTools);
 
-  const redactionPath = fileURLToPath(
-    new URL('../toolResultRedaction/toolResultRedaction.ts', import.meta.url),
-  );
+  const redactionIndex = commandLine.indexOf(entryPoints.redaction);
 
-  const guardPath = fileURLToPath(new URL('./workerBashGuard.ts', import.meta.url));
-  const redactionIndex = commandLine.indexOf(redactionPath);
-
-  const guardIndex = commandLine.indexOf(guardPath);
+  const guardIndex = commandLine.indexOf(entryPoints.guard);
 
   expect(commandLine[redactionIndex - 1]).toBe('-e');
   expect(commandLine[guardIndex - 1]).toBe('-e');
@@ -182,9 +185,8 @@ it('loads the tool result redaction extension before the bash guard', () => {
 
 it('loads the verification record extension in every worker', () => {
   const commandLine = workerArguments(sessionFile, fixtureLoadout('/tmp'), [], skillTools);
-  const recordPath = fileURLToPath(new URL('../verification/workerRecord.ts', import.meta.url));
 
-  expect(commandLine[commandLine.indexOf(recordPath) - 1]).toBe('-e');
+  expect(commandLine[commandLine.indexOf(entryPoints.record) - 1]).toBe('-e');
 });
 
 it('passes the session file after --session', () => {

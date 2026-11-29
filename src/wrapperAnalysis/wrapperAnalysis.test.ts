@@ -38,6 +38,10 @@ describe('detachesProcess', () => {
     expect(detachesProcess(['command', '-v', 'setsid', '-f'])).toBe(false);
     expect(detachesProcess(['command', '-v', 'setsid', '-f', 'env'])).toBe(false);
   });
+
+  it('does not read a -f after the command setsid runs as a fork option', () => {
+    expect(detachesProcess(['setsid', 'cmd', '-f'])).toBe(false);
+  });
 });
 
 describe('commandWords', () => {

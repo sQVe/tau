@@ -1652,7 +1652,7 @@ describe('guardToolCall', () => {
   it('blocks an env split value whose program follows an assignment and expands', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
-    expectOutcome(makeBashEvent(`env -S 'FOO=bar' \${SHELL} -c 'git commit -m x'`), directory);
+    expectOutcome(makeBashEvent(`env -S 'FOO=bar' \${SHELL} -c 'echo hi'`), directory);
   });
 
   it('blocks a file whose env -S shebang is unreadable and whose words cannot be recovered', () => {
@@ -1817,6 +1817,21 @@ describe('guardToolCall', () => {
 
     expectOutcome(makeBashEvent('./commit.sh'), directory);
   });
+
+  it.each([
+    { name: 'an assignment', word: 'FOO=bar' },
+    { name: 'a no-value option', word: '-i' },
+    { name: 'an empty word', word: "''" },
+  ])(
+    'blocks a commit in a file whose env -S shebang expands its interpreter after $name',
+    ({ word }) => {
+      const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
+
+      writeScript(directory, 'commit.sh', `#!/usr/bin/env -S ${word} \${SHELL}\ngit commit -m x\n`);
+
+      expectOutcome(makeBashEvent('./commit.sh'), directory);
+    },
+  );
 
   it('allows a commit in a file whose env shebang names another program', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
