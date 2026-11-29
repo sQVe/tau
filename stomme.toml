@@ -636,6 +636,6 @@ imports = []
 
 [modules.wrapperAnalysis]
 entry = "src/wrapperAnalysis/wrapperAnalysis.ts"
-public = ["src/wrapperAnalysis/envSplitString.ts"]
+public = ["src/wrapperAnalysis/envSplitString.ts", "src/wrapperAnalysis/wrapperTables.ts"]
 imports = []
 

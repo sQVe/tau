@@ -1,0 +1,188 @@
+import { expect, it } from 'vitest';
+
+import { blocks } from '../../../tests/bashGuardCommands.js';
+
+it.each<{ name: string; command: string; blocked: boolean }>([
+  {
+    name: 'an exec inside a brace group after the group redirection',
+    command: '{ exec 2>/dev/null; cmd & } 2>/tmp/x.log',
+    blocked: true,
+  },
+  {
+    name: 'an exec inside a brace group before the group discards stderr',
+    command: '{ exec 2>/tmp/x.log; cmd & } 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'an exec inside an if after the group redirection',
+    command: 'if true; then exec 2>/dev/null; cmd & fi 2>/tmp/x.log',
+    blocked: true,
+  },
+  {
+    name: 'an exec inside a while after the group redirection',
+    command: 'while true; do exec 2>/dev/null; cmd & done 2>/tmp/x.log',
+    blocked: true,
+  },
+  {
+    name: 'a brace group exec that reaches a later detached command',
+    command: '{ exec 2>/dev/null; }; cmd &',
+    blocked: true,
+  },
+  {
+    name: 'an exec inside a subshell after the group redirection',
+    command: '( exec 2>/dev/null; cmd & ) 2>/tmp/x.log',
+    blocked: true,
+  },
+  {
+    name: 'a nested brace exec after the enclosing group redirection',
+    command: '{ { exec 2>/dev/null; }; cmd & } 2>/tmp/x.log',
+    blocked: true,
+  },
+  {
+    name: 'a nested brace exec in a subshell after the group redirection',
+    command: '( { exec 2>/dev/null; }; cmd & ) 2>/tmp/x.log',
+    blocked: true,
+  },
+  {
+    name: 'a nested brace exec before the enclosing group discards stderr',
+    command: '{ { exec 2>/tmp/x.log; }; cmd & } 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec that discards stderr',
+    command: 'exec 2>/dev/null; nohup herdr-app do space.close --confirmed &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after an exec that logs stderr',
+    command: 'exec 2>/tmp/x.log; cmd &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec that discards stderr inside a group',
+    command: '( exec 2>/dev/null; cmd & )',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after a discarded exec in another group',
+    command: '( exec 2>/dev/null ); cmd &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec in an enclosing brace group',
+    command: 'exec 2>/dev/null; { cmd & }',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after an exec a closed brace group keeps in the current shell',
+    command: '{ exec 2>/dev/null; }; nohup app &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after an exec a closed paren group keeps in a subshell',
+    command: '( exec 2>/dev/null; ); nohup app &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec a brace group follows with a log redirection',
+    command: '{ exec 2>/dev/null; } 2>/tmp/x.log; nohup app &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec a brace group follows with a stdout redirection',
+    command: '{ exec 2>/dev/null; } >/tmp/out; nohup app &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after an exec in an enclosing paren group',
+    command: 'exec 2>/dev/null; ( cmd & )',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after an exec that a group redirection overrides',
+    command: 'exec 2>/dev/null; ( cmd & ) 2>/tmp/x.log',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec in a command substitution',
+    command: 'printf "%s" "$(exec 2>/dev/null)"; nohup app &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec in a heredoc body',
+    command: 'cat <<EOF\n$(exec 2>/dev/null)\nEOF\nnohup app &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an exec in a sibling substitution',
+    command: 'printf "%s" "$(exec 2>/dev/null)"; printf "%s" "$(cmd &)"',
+    blocked: false,
+  },
+  {
+    name: 'a detached command in a substitution after a parent exec',
+    command: 'exec 2>/dev/null; printf "%s" "$(cmd &)"',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after a backgrounded exec that discards stderr',
+    command: 'exec 2>/dev/null &\nnohup app &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after an env exec that discards stderr',
+    command: 'env exec 2>/dev/null; cmd &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after a sudo exec that discards stderr',
+    command: 'sudo exec 2>/dev/null; cmd &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command after a builtin exec that discards stderr',
+    command: 'builtin exec 2>/dev/null; cmd &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after a command-qualified exec that discards stderr',
+    command: 'command exec 2>/dev/null; cmd &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command after a command lookup of exec',
+    command: 'command -v exec 2>/dev/null; cmd &',
+    blocked: false,
+  },
+  {
+    name: 'a foreground exec in a backgrounded brace compound',
+    command: '{ exec 2>/dev/null; cmd & } &',
+    blocked: true,
+  },
+  {
+    name: 'a foreground exec before a foreground command in a backgrounded brace compound',
+    command: '{ exec 2>/dev/null; cmd; } &',
+    blocked: true,
+  },
+  {
+    name: 'an exec in a pipeline element',
+    command: 'exec 2>/dev/null | cat; cmd &',
+    blocked: false,
+  },
+  {
+    name: 'a redirection-only exec whose file redirection can fail',
+    command: 'exec 2>/dev/null >/nope/x &',
+    blocked: true,
+  },
+  {
+    name: 'a redirection-only exec that only discards stderr',
+    command: 'exec 2>/dev/null &',
+    blocked: false,
+  },
+  {
+    name: 'a redirection-only command whose file redirection can fail',
+    command: '2>/dev/null >/nope/x &',
+    blocked: true,
+  },
+])('decides $name', ({ command, blocked }) => {
+  expect(blocks(command)).toBe(blocked);
+});
