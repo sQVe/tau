@@ -17,16 +17,10 @@ const sourceTimeout = 20_000;
 
 // A failing source must still report its output and cause, so this never throws.
 const readFailure = (error: unknown): NodeSourceResult => {
-  if (typeof error !== 'object' || error === null) {
-    return { stdout: '', stderr: errorMessage(error).trim(), code: undefined, signal: undefined };
-  }
+  const fields =
+    typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : {};
 
-  const { stdout, stderr, code, signal } = error as {
-    stdout?: unknown;
-    stderr?: unknown;
-    code?: unknown;
-    signal?: unknown;
-  };
+  const { stdout, stderr, code, signal } = fields;
 
   const trimmedStderr = typeof stderr === 'string' ? stderr.trim() : '';
   const message = trimmedStderr === '' ? errorMessage(error).trim() : trimmedStderr;
