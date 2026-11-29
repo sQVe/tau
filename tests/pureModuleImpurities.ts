@@ -123,17 +123,17 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-const memberCallProblem = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+const globalMemberName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
   const root = globalRootName(bindings, node);
   const path = memberName(node);
 
-  if (root === undefined || path === undefined) {
-    return undefined;
-  }
+  return root === undefined || path === undefined ? undefined : path.slice(root.length + 1);
+};
 
-  const member = path.slice(root.length + 1);
+const memberCallProblem = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  const member = globalMemberName(bindings, node);
 
-  return effectCalls.has(member) ? `${member}()` : undefined;
+  return member !== undefined && effectCalls.has(member) ? `${member}()` : undefined;
 };
 
 const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
@@ -162,8 +162,7 @@ const memberEffectName = (bindings: BindingScopes, node: MemberExpression): stri
     return name;
   }
 
-  const root = globalRootName(bindings, node);
-  const member = root === undefined ? undefined : name?.slice(root.length + 1);
+  const member = globalMemberName(bindings, node);
 
   return member !== undefined && effectMembers.has(member) ? member : undefined;
 };
