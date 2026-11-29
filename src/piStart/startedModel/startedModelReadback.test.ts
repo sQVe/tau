@@ -349,6 +349,37 @@ it.each<[string, readonly string[]]>([
   }
 });
 
+// A shell wrapper whose `--stdin` word makes it read the terminal, not the script file operand.
+const readStdinShellForeground = async (): Promise<readonly string[] | undefined> => [
+  'bash',
+  '--stdin',
+  'script.sh',
+];
+
+it('reports a foreground that --stdin makes read the terminal instead of the script file', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+
+  try {
+    const reading = readStartedModel({
+      readForegroundArgv: readStdinShellForeground,
+      terminal: 't-new',
+      model: undefined,
+      message: undefined,
+      signal: undefined,
+      deadline: Date.now() + 30_000,
+    }).catch((error: unknown) => error);
+
+    await vi.advanceTimersByTimeAsync(readbackNoForegroundBudgetMilliseconds + 1_000);
+
+    const outcome = await reading;
+
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toContain('The started model on terminal t-new is unknown');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps the non-Pi foreground budget across a read that times out', async () => {
   const startedAt = Date.now();
   let settledAt = 0;

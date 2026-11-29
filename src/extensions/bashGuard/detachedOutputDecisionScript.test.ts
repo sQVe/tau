@@ -16,6 +16,16 @@ import {
 
 it.each<{ name: string; command: string; blocked: boolean }>([
   {
+    name: 'a backgrounded shell whose --stdin word reads its script from a redirected file',
+    command: 'bash --stdin < script.sh &',
+    blocked: true,
+  },
+  {
+    name: 'a foreground shell whose --stdin word reads the terminal instead of the file operand',
+    command: 'bash --stdin script.sh',
+    blocked: false,
+  },
+  {
     name: 'a backgrounded shell that reads its script from a here-string',
     command: `bash <<< 'nohup app 2>/dev/null' &`,
     blocked: true,
@@ -394,6 +404,11 @@ it.each<{ name: string; command: string; reason: string }>([
     name: 'a piped shell that only redirects another descriptor',
     command: "printf 'x' | bash 3</dev/null &",
     reason: unreadableStdinReason,
+  },
+  {
+    name: 'a shell whose --stdin word makes the file operand a positional argument',
+    command: 'bash --stdin script.sh >/dev/null 2>&1 &',
+    reason: blockReason,
   },
   {
     name: 'a group heredoc script that hides a failure',
