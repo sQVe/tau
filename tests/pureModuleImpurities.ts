@@ -123,35 +123,17 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-const effectMemberName = (member: string): string | undefined => {
-  const segments = member.split('.');
-
-  for (let length = segments.length; length > 0; length -= 1) {
-    const candidate = segments.slice(0, length).join('.');
-
-    if (effectMembers.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  return undefined;
-};
-
-const memberCallProblem = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+const globalMemberName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
   const root = globalRootName(bindings, node);
   const path = memberName(node);
 
-  if (root === undefined || path === undefined) {
-    return undefined;
-  }
+  return root === undefined || path === undefined ? undefined : path.slice(root.length + 1);
+};
 
-  const member = path.slice(root.length + 1);
+const memberCallProblem = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  const member = globalMemberName(bindings, node);
 
-  if (effectCalls.has(member)) {
-    return `${member}()`;
-  }
-
-  return effectMemberName(member);
+  return member !== undefined && effectCalls.has(member) ? `${member}()` : undefined;
 };
 
 const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
@@ -172,6 +154,18 @@ const callProblem = (bindings: BindingScopes, node: CallExpression): string | un
 
 const isCurrentDate = (node: NewExpression): boolean =>
   node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
+
+const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  const name = memberName(node);
+
+  if (name !== undefined && effectMembers.has(name)) {
+    return name;
+  }
+
+  const member = globalMemberName(bindings, node);
+
+  return member !== undefined && effectMembers.has(member) ? member : undefined;
+};
 
 const effectVisitors = (
   bindings: BindingScopes,
@@ -199,9 +193,9 @@ const effectVisitors = (
     }
   },
   MemberExpression: (node) => {
-    const name = memberName(node);
+    const name = memberEffectName(bindings, node);
 
-    if (name !== undefined && effectMembers.has(name)) {
+    if (name !== undefined) {
       at(node.start, name);
     }
   },
