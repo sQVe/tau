@@ -36,12 +36,14 @@ type FunctionNode = ArrowFunctionExpression | Function;
 type StatementList = BlockStatement | Program | SwitchCase;
 
 // A write to a binding, with what the flow needs to know about where it sits. `body` marks a loop
-// head, which runs only for a read inside that loop's body.
+// head, which runs only for a read inside that loop's body. `suspended` marks a write after the
+// enclosing function suspended, so a caller learns of it only when its promise settles.
 interface Write {
   at: number;
   body: { end: number; start: number } | undefined;
   list: StatementList;
   path: string | undefined;
+  suspended: boolean;
   top: boolean;
 }
 
@@ -49,13 +51,16 @@ interface Frame {
   body: StatementList | undefined;
   definite: Map<Variable, Write>;
   heads: Map<Variable, Write>;
+  node: FunctionNode | undefined;
   owner: Variable | undefined;
   possible: Map<Variable, string[]>;
+  suspended: boolean;
 }
 
 interface FunctionEffect {
   definite: Map<Variable, string | undefined>;
   possible: Map<Variable, string[]>;
+  settled: Map<Variable, string | undefined>;
 }
 
 type Identifier = BindingIdentifier | IdentifierReference;
@@ -73,6 +78,7 @@ export interface ScopeFacts {
   exitConditional: () => void;
   exitList: () => void;
   exitLoop: () => void;
+  suspend: () => void;
   candidateGlobalPathsOf: (node: Identifier) => string[];
   definiteGlobalPathOf: (node: Identifier) => string | undefined;
   kindOf: (node: Identifier) => BindingKind | undefined;
@@ -185,6 +191,9 @@ const isWrappedExpression = (node: Expression): node is Expression & { expressio
 export const unwrapExpression = (node: Expression): Expression =>
   isWrappedExpression(node) ? unwrapExpression(node.expression) : node;
 
+const isFunctionLiteral = (node: Expression): node is ArrowFunctionExpression | Function =>
+  node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression';
+
 const isFunctionExpression = (node: Expression | null): boolean => {
   if (node === null) {
     return false;
@@ -192,11 +201,7 @@ const isFunctionExpression = (node: Expression | null): boolean => {
 
   const value = unwrapExpression(node);
 
-  return (
-    value.type === 'ArrowFunctionExpression' ||
-    value.type === 'FunctionExpression' ||
-    value.type === 'ClassExpression'
-  );
+  return isFunctionLiteral(value) || value.type === 'ClassExpression';
 };
 
 const rootIdentifier = (node: Expression): Identifier | undefined => {
@@ -318,6 +323,7 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   ArrowFunctionExpression: facts.enterFunction,
   'ArrowFunctionExpression:exit': facts.exit,
   AssignmentExpression: facts.assignExpression,
+  'AwaitExpression:exit': facts.suspend,
   BlockStatement: facts.enterList,
   'BlockStatement:exit': facts.exitList,
   ConditionalExpression: facts.enterConditional,
@@ -389,10 +395,19 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   // changes a binding declared outside it only until that function returns, and only a call of that
   // function carries the change into the calling frame.
   const frames: Frame[] = [
-    { body: program, definite: new Map(), heads: new Map(), owner: undefined, possible: new Map() },
+    {
+      body: program,
+      definite: new Map(),
+      heads: new Map(),
+      node: undefined,
+      owner: undefined,
+      possible: new Map(),
+      suspended: false,
+    },
   ];
 
-  const effects = new Map<Variable, FunctionEffect>();
+  // A function literal that a call runs at once has no binding, so its effect is keyed by its node.
+  const effects = new Map<Variable | FunctionNode, FunctionEffect>();
   const owners = new Map<object, Variable>();
   const collecting = new Set<Variable>();
   const lists: StatementList[] = [program];
@@ -584,7 +599,12 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   const writeTop = (frame: Frame): boolean => conditionalDepth === 0 && inBodyList(frame);
 
-  const applyDefinite = (variable: Variable, path: string | undefined, at: number): void => {
+  const applyDefinite = (
+    variable: Variable,
+    path: string | undefined,
+    at: number,
+    suspended: boolean,
+  ): void => {
     const frame = currentFrame();
 
     frame.definite.set(variable, {
@@ -592,6 +612,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       body: undefined,
       list: currentList(),
       path,
+      suspended,
       top: writeTop(frame),
     });
 
@@ -685,10 +706,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     const functionValue = unwrapExpression(value);
 
-    if (
-      functionValue.type === 'ArrowFunctionExpression' ||
-      functionValue.type === 'FunctionExpression'
-    ) {
+    if (isFunctionLiteral(functionValue)) {
       owners.set(functionValue, variable);
     }
   };
@@ -772,7 +790,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
 
     if (conditionalDepth === 0) {
-      applyDefinite(variable, path, node.start);
+      applyDefinite(variable, path, node.start, currentFrame().suspended);
     } else {
       addPossible(variable, path);
     }
@@ -803,19 +821,22 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
   };
 
-  // The net effect a called function has on the bindings declared outside it.
+  // The net effect a called function has on the bindings declared outside it. A write after the
+  // function suspended reaches the caller only once its promise settles.
   const effectOfFrame = (frame: Frame, depth: number): FunctionEffect => {
-    const effect: FunctionEffect = { definite: new Map(), possible: new Map() };
+    const effect: FunctionEffect = { definite: new Map(), possible: new Map(), settled: new Map() };
 
     for (const [variable, write] of frame.definite) {
       if (!isOuter(variable, depth)) {
         continue;
       }
 
-      if (write.top) {
-        effect.definite.set(variable, write.path);
-      } else {
+      if (!write.top) {
         addGlobal(effect.possible, variable, write.path);
+      } else if (write.suspended) {
+        effect.settled.set(variable, write.path);
+      } else {
+        effect.definite.set(variable, write.path);
       }
     }
 
@@ -832,9 +853,36 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effect;
   };
 
+  // A write after the frame suspends may run after the calling code, so the check cannot prove it
+  // ran before a read in the caller.
+  const suspend = (): void => {
+    currentFrame().suspended = true;
+  };
+
   const recordEffect = (frame: Frame): void => {
+    if (frame.owner === undefined && frame.node === undefined) {
+      return;
+    }
+
+    const effect = effectOfFrame(frame, frames.length - 1);
+
+    // A generator runs its body only when its result is iterated, which the walk does not track, so
+    // every write of its body can only add a value.
+    if (frame.node?.generator === true) {
+      for (const [variable, path] of [...effect.definite, ...effect.settled]) {
+        addGlobal(effect.possible, variable, path);
+      }
+
+      effect.definite.clear();
+      effect.settled.clear();
+    }
+
     if (frame.owner !== undefined) {
-      effects.set(frame.owner, effectOfFrame(frame, frames.length - 1));
+      effects.set(frame.owner, effect);
+    }
+
+    if (frame.node !== undefined) {
+      effects.set(frame.node, effect);
     }
   };
 
@@ -853,8 +901,10 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       body,
       definite: new Map(),
       heads: new Map(),
+      node,
       owner: owners.get(node) ?? named,
       possible: new Map(),
+      suspended: false,
     });
   };
 
@@ -914,6 +964,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
           body,
           list: currentList(),
           path: binding.path,
+          suspended: frame.suspended,
           top: false,
         });
       }
@@ -959,10 +1010,27 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effects.get(variable);
   };
 
-  const applyEffect = (effect: FunctionEffect, definite: boolean, at: number): void => {
+  // A call runs its function's writes. A call that runs unconditionally makes them definite, and
+  // only an awaited call statement completes a write that ran after the callee suspended. Those
+  // writes reach the caller after it suspended at its own await.
+  const applyCallEffect = (
+    effect: FunctionEffect,
+    definite: boolean,
+    settled: boolean,
+    suspended: boolean,
+    at: number,
+  ): void => {
     for (const [target, path] of effect.definite) {
       if (definite) {
-        applyDefinite(target, path, at);
+        applyDefinite(target, path, at, suspended);
+      } else {
+        addPossible(target, path);
+      }
+    }
+
+    for (const [target, path] of effect.settled) {
+      if (settled) {
+        applyDefinite(target, path, at, true);
       } else {
         addPossible(target, path);
       }
@@ -977,38 +1045,62 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   const effectOfCall = (node: CallExpression): FunctionEffect | undefined => {
     const callee = unwrapExpression(node.callee);
-    const variable = callee.type === 'Identifier' ? variableOf(callee) : undefined;
 
-    return variable === undefined ? undefined : collectEffect(variable);
+    if (callee.type === 'Identifier') {
+      const variable = variableOf(callee);
+
+      return variable === undefined ? undefined : collectEffect(variable);
+    }
+
+    return isFunctionLiteral(callee) ? effects.get(callee) : undefined;
   };
 
-  // A call statement may be awaited, and a TypeScript wrapper may surround either.
-  const calledByStatement = (node: ExpressionStatement): CallExpression | undefined => {
+  // A call statement may be awaited, and a TypeScript wrapper may surround either. An awaited call
+  // finishes the called function, so its writes after a suspension reach the caller too.
+  const calledByStatement = (
+    node: ExpressionStatement,
+  ): { awaited: boolean; call: CallExpression } | undefined => {
     let value = unwrapExpression(node.expression);
+    let awaited = false;
 
     while (value.type === 'AwaitExpression') {
       value = unwrapExpression(value.argument);
+      awaited = true;
     }
 
-    return value.type === 'CallExpression' ? value : undefined;
+    return value.type === 'CallExpression' ? { awaited, call: value } : undefined;
   };
 
-  // A call runs its function's writes. Only a call statement that runs unconditionally makes them
-  // definite; any other call can add a global value and clears nothing.
-  const callStatement = (node: ExpressionStatement): void => {
-    const call = calledByStatement(node);
-    const effect = call === undefined ? undefined : effectOfCall(call);
+  // A call's suspension is the frame's state when the callee starts: its arguments have run, and the
+  // statement's own await has not suspended the frame yet.
+  const callSuspension = new Map<CallExpression, boolean>();
 
-    if (effect !== undefined) {
-      applyEffect(effect, conditionalDepth === 0, node.start);
+  const callStatement = (node: ExpressionStatement): void => {
+    const statement = calledByStatement(node);
+
+    if (statement === undefined) {
+      return;
     }
+
+    const effect = effectOfCall(statement.call);
+
+    if (effect === undefined) {
+      return;
+    }
+
+    const definite = conditionalDepth === 0;
+    const suspended = callSuspension.get(statement.call) ?? currentFrame().suspended;
+
+    applyCallEffect(effect, definite, definite && statement.awaited, suspended, node.start);
   };
 
   const callExpression = (node: CallExpression): void => {
+    callSuspension.set(node, currentFrame().suspended);
+
     const effect = effectOfCall(node);
 
     if (effect !== undefined) {
-      applyEffect(effect, false, node.start);
+      applyCallEffect(effect, false, false, false, node.start);
     }
   };
 
@@ -1029,6 +1121,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     exitLoop,
     kindOf,
     pathOfValue,
+    suspend,
   };
 
   return facts;

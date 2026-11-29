@@ -834,6 +834,168 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = { now: 1 };\nlet source = globalThis.Date;\nclock ||= source;\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after a called function literal assigns a global',
+    source:
+      'let clock = { now: 1 };\n(function () {\n  clock = globalThis.Date;\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after a called arrow literal assigns a global',
+    source:
+      'let clock = { now: 1 };\n(() => {\n  clock = globalThis.Date;\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after an awaited async literal assigns a global',
+    source:
+      'let clock = { now: 1 };\nawait (async function () {\n  clock = globalThis.Date;\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a called function literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\n(function () {\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a called arrow literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\n(() => {\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after an uncalled function literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\n(function () {\n  clock = { now: 1 };\n});\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after a conditional call of a literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\nif (maybe) {\n  (function () {\n    clock = { now: 1 };\n  })();\n}\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after a nested literal call assigns a global',
+    source:
+      'let clock = { now: 1 };\n(function () {\n  (() => {\n    clock = globalThis.Date;\n  })();\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after a conditional write in a called literal',
+    source:
+      'let clock = globalThis.Date;\n(function () {\n  if (maybe) {\n    clock = { now: 1 };\n  }\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after a literal holds an uncalled clearing function',
+    source:
+      'let clock = globalThis.Date;\n(function () {\n  const reset = () => {\n    clock = { now: 1 };\n  };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after a called generator literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\n(function* () {\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after a called generator literal may assign a global',
+    source:
+      'let clock = { now: 1 };\n(function* () {\n  clock = globalThis.Date;\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:8: Date.now'],
+    name: 'reports an effect member read after a loop iterates a generator',
+    source:
+      'let clock = { now: 1 };\nfunction* init() {\n  clock = globalThis.Date;\n}\nfor (const item of init()) {\n  item;\n}\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a spread iterates a generator',
+    source:
+      'let clock = { now: 1 };\nfunction* init() {\n  clock = globalThis.Date;\n}\n[...init()];\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a called generator clears the alias',
+    source:
+      'let clock = globalThis.Date;\nfunction* reset() {\n  clock = { now: 1 };\n}\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a literal writes after an await',
+    source:
+      'let clock = globalThis.Date;\n(async function () {\n  await tick();\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after a called async function writes after an await',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a called async function writes before an await',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  clock = { now: 1 };\n  await tick();\n}\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited async call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nawait reset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited async literal clears the alias',
+    source:
+      'let clock = globalThis.Date;\nawait (async function () {\n  await tick();\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:9: Date.now'],
+    name: 'reports an effect member read after a conditional awaited call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nif (maybe) {\n  await reset();\n}\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited synchronous call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  clock = { now: 1 };\n}\nasync function outer() {\n  await reset();\n}\nouter();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:10: Date.now'],
+    name: 'reports an effect member read after a call in a suspended async function clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  clock = { now: 1 };\n}\nasync function outer() {\n  await tick();\n  reset();\n}\nouter();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:9: Date.now'],
+    name: 'reports an effect member read after an await in the call arguments clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset(value) {\n  clock = { now: 1 };\n}\nasync function outer() {\n  reset(await tick());\n}\nouter();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a call outside a statement adds a global',
+    source:
+      'let clock = { now: 1 };\nconst init = () => {\n  clock = globalThis.Date;\n};\nconst value = init();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:10: Date.now'],
+    name: 'reports an effect member read after an unawaited call of an awaited call clears',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nasync function outer() {\n  await reset();\n}\nouter();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited call of an awaited call clears',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nasync function outer() {\n  await reset();\n}\nawait outer();\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {
