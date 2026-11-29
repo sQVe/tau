@@ -24,6 +24,7 @@ import {
   isEscapingObject,
   isFunctionValue,
   propertyKey,
+  unwrapExpression,
 } from './pureModuleScopes.js';
 import type { BindingScopes } from './pureModuleScopes.js';
 
@@ -38,20 +39,21 @@ const effectMembers = new Set([
 
 export const memberName = (node: MemberExpression): string | undefined => {
   const key = propertyKey(node);
+  const object = unwrapExpression(node.object);
 
   if (key === undefined || key.includes('.')) {
     return undefined;
   }
 
-  if (node.object.type === 'Identifier') {
-    return `${node.object.name}.${key}`;
+  if (object.type === 'Identifier') {
+    return `${object.name}.${key}`;
   }
 
-  if (node.object.type !== 'MemberExpression') {
+  if (object.type !== 'MemberExpression') {
     return undefined;
   }
 
-  const path = memberName(node.object);
+  const path = memberName(object);
 
   return path === undefined ? undefined : `${path}.${key}`;
 };
@@ -148,11 +150,13 @@ const effectName = (name: string | undefined): string | undefined =>
 // A declared binding contributes the global path its value holds, and an undeclared name is the
 // global itself.
 const objectGlobalName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  if (node.object.type !== 'Identifier') {
+  const object = unwrapExpression(node.object);
+
+  if (object.type !== 'Identifier') {
     return undefined;
   }
 
-  const name = node.object.name;
+  const name = object.name;
 
   return bindings.kindOf(name) === undefined ? name : bindings.globalPathOf(name);
 };

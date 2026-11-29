@@ -285,7 +285,7 @@ const wrapperTypes = new Set([
 const isWrappedExpression = (node: Expression): node is Expression & WrappedExpression =>
   wrapperTypes.has(node.type);
 
-const unwrapExpression = (node: Expression): Expression =>
+export const unwrapExpression = (node: Expression): Expression =>
   isWrappedExpression(node) ? unwrapExpression(node.expression) : node;
 
 const isFunctionExpression = (node: Expression | null): boolean => {

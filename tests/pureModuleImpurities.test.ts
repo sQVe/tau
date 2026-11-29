@@ -670,3 +670,115 @@ it('does not let a binding leak out of a sibling function', () => {
   expect(impurities('src/pure/decide.ts', siblingFunctionSource(), testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', siblingBindingSource(), testRegistry)).toEqual([]);
 });
+
+const wrappedEffectFindings = [
+  'src/pure/decide.ts:1: fetch()',
+  'src/pure/decide.ts:2: Date.now',
+  'src/pure/decide.ts:3: Math.random',
+  'src/pure/decide.ts:4: crypto.randomUUID',
+  'src/pure/decide.ts:5: performance.now',
+  'src/pure/decide.ts:6: process.env',
+];
+
+const asWrappedEffectSource = (): string =>
+  [
+    "export const load = () => (globalThis as unknown as Api).fetch('x');",
+    'export const now = () => (Date as unknown as Clock).now();',
+    'export const random = () => (Math as unknown as Maths).random();',
+    'export const id = () => (crypto as unknown as Crypto).randomUUID();',
+    'export const clock = () => (performance as unknown as Clock).now();',
+    'export const env = (process as unknown as Env).env;',
+  ].join('\n');
+
+const satisfiesWrappedEffectSource = (): string =>
+  [
+    "export const load = () => (globalThis satisfies Api).fetch('x');",
+    'export const now = () => (Date satisfies Clock).now();',
+    'export const random = () => (Math satisfies Maths).random();',
+    'export const id = () => (crypto satisfies Crypto).randomUUID();',
+    'export const clock = () => (performance satisfies Clock).now();',
+    'export const env = (process satisfies Env).env;',
+  ].join('\n');
+
+const angleBracketWrappedEffectSource = (): string =>
+  [
+    "export const load = () => (<Api>globalThis).fetch('x');",
+    'export const now = () => (<Clock>Date).now();',
+    'export const random = () => (<Maths>Math).random();',
+    'export const id = () => (<Crypto>crypto).randomUUID();',
+    'export const clock = () => (<Clock>performance).now();',
+    'export const env = (<Env>process).env;',
+  ].join('\n');
+
+const nonNullWrappedEffectSource = (): string =>
+  [
+    "export const load = () => (globalThis!).fetch('x');",
+    'export const now = () => (Date!).now();',
+    'export const random = () => (Math!).random();',
+    'export const id = () => (crypto!).randomUUID();',
+    'export const clock = () => (performance!).now();',
+    'export const env = (process!).env;',
+  ].join('\n');
+
+const parenthesizedWrappedEffectSource = (): string =>
+  [
+    "export const load = () => (globalThis).fetch('x');",
+    'export const now = () => (Date).now();',
+    'export const random = () => (Math).random();',
+    'export const id = () => (crypto).randomUUID();',
+    'export const clock = () => (performance).now();',
+    'export const env = (process).env;',
+  ].join('\n');
+
+const stackedWrappedEffectSource = (): string =>
+  [
+    "export const load = () => ((((globalThis satisfies Api) as unknown) as Api)!).fetch('x');",
+    'export const now = () => ((((Date satisfies Clock) as unknown) as Clock)!).now();',
+    'export const random = () => ((((Math satisfies Maths) as unknown) as Maths)!).random();',
+    'export const id = () => ((((crypto satisfies Crypto) as unknown) as Crypto)!).randomUUID();',
+    'export const clock = () => ((((performance satisfies Clock) as unknown) as Clock)!).now();',
+    'export const env = ((((process satisfies Env) as unknown) as Env)!).env;',
+  ].join('\n');
+
+it('reports a global effect read behind an as wrapper', () => {
+  expect(impurities('src/pure/decide.ts', asWrappedEffectSource(), testRegistry)).toEqual(
+    wrappedEffectFindings,
+  );
+});
+
+it('reports a global effect read behind a satisfies wrapper', () => {
+  expect(impurities('src/pure/decide.ts', satisfiesWrappedEffectSource(), testRegistry)).toEqual(
+    wrappedEffectFindings,
+  );
+});
+
+it('reports a global effect read behind an angle-bracket wrapper', () => {
+  expect(impurities('src/pure/decide.ts', angleBracketWrappedEffectSource(), testRegistry)).toEqual(
+    wrappedEffectFindings,
+  );
+});
+
+it('reports a global effect read behind a non-null wrapper', () => {
+  expect(impurities('src/pure/decide.ts', nonNullWrappedEffectSource(), testRegistry)).toEqual(
+    wrappedEffectFindings,
+  );
+});
+
+it('reports a global effect read behind a parenthesized wrapper', () => {
+  expect(
+    impurities('src/pure/decide.ts', parenthesizedWrappedEffectSource(), testRegistry),
+  ).toEqual(wrappedEffectFindings);
+});
+
+it('reports a global effect read behind a stack of wrappers', () => {
+  expect(impurities('src/pure/decide.ts', stackedWrappedEffectSource(), testRegistry)).toEqual(
+    wrappedEffectFindings,
+  );
+});
+
+it('does not report a global effect read behind a wrapper on a local object', () => {
+  const source =
+    'const handlers = { fetch: () => 1 };\nconst clock = { Date: { now: 1 } };\nconst Date = { now: 1 };\nexport const go = () => (handlers as unknown as Handlers).fetch("x");\nexport const now = () => (clock.Date as unknown as Clock).now;\nexport const tick = () => (Date as unknown as Clock).now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
