@@ -199,6 +199,51 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: true,
   },
   {
+    name: 'a setsid fork that waits with a short flag and discards stderr',
+    command: 'setsid -f -w false 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a setsid long wait before fork that discards stderr',
+    command: 'setsid --wait -f false 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a setsid fork and wait cluster that discards stderr',
+    command: 'setsid -fw false 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a setsid ctty fork and wait cluster that discards stderr',
+    command: 'setsid -cfw false 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a setsid wait prefix after a long fork that discards stderr',
+    command: 'setsid --fork --wa false 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a setsid fork of a failing command that discards stderr',
+    command: 'setsid -f false 2>/dev/null',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded setsid fork that discards stderr',
+    command: 'setsid -f false 2>/dev/null &',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded setsid fork that waits and discards stderr',
+    command: 'setsid -f -w false 2>/dev/null &',
+    blocked: true,
+  },
+  {
+    name: 'a setsid wait cluster with an unknown letter that discards stderr',
+    command: 'setsid -fwx false 2>/dev/null',
+    blocked: true,
+  },
+  {
     name: 'a backgrounded shell that reads its script from a here-string',
     command: `bash <<< 'nohup app 2>/dev/null' &`,
     blocked: true,
