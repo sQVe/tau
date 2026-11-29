@@ -1,6 +1,6 @@
 {
   "name": "tau",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "private": true,
   "description": "Opinionated workflow governor for pi.",
   "keywords": [

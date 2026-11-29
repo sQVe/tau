@@ -1,5 +1,20 @@
 # tau
 
+## 1.6.9
+
+### Patch Changes
+
+- [#878](https://github.com/sQVe/tau/pull/878)
+  [`4574f58`](https://github.com/sQVe/tau/commit/4574f58104d131c93ca18589396bb1535728987f) Thanks
+  [@sQVe](https://github.com/sQVe)! - Route the architect open's launch failure through the shared
+  helper that owns the recognized-cancellation rule. The comment above the readback branch now
+  states that rule.
+
+- [#876](https://github.com/sQVe/tau/pull/876)
+  [`c428090`](https://github.com/sQVe/tau/commit/c428090f955b8deabfd4a8731af2902280ff1cb2) Thanks
+  [@sQVe](https://github.com/sQVe)! - Keep the detached-output guard blocking a shell that reads its
+  script from a duplicated stdin descriptor, such as `bash 0<&3`, and cover that case with a test.
+
 ## 1.6.8
 
 ### Patch Changes
