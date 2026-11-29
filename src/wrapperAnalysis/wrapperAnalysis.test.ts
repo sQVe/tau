@@ -29,6 +29,11 @@ describe('detachesProcess', () => {
   it('runs nothing for a lookup that no wrapper precedes', () => {
     expect(detachesProcess(['command', '-v', 'env'])).toBe(false);
   });
+
+  it('runs nothing for a setsid that a lookup only names', () => {
+    expect(detachesProcess(['command', '-v', 'setsid', '-f'])).toBe(false);
+    expect(detachesProcess(['command', '-v', 'setsid', '-f', 'env'])).toBe(false);
+  });
 });
 
 describe('commandWords', () => {

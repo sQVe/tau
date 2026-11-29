@@ -14,6 +14,8 @@ export interface CommandStart {
   // The index of the word the shell runs as the command, or the word count when none follows.
   readonly index: number;
   readonly wrappers: readonly { readonly name: string; readonly index: number }[];
+  // The wrappers that run, which excludes the ones a lookup only names.
+  readonly runningWrapperCount: number;
   readonly lookup: boolean;
 }
 
@@ -315,6 +317,7 @@ export const commandStart = (words: readonly string[]): CommandStart => {
   const wrappers: { name: string; index: number }[] = [];
   let index = 0;
   let lookup = false;
+  let runningWrapperCount = 0;
 
   while (index < words.length) {
     const word = words[index] ?? '';
@@ -333,14 +336,24 @@ export const commandStart = (words: readonly string[]): CommandStart => {
     } else {
       const afterOptions = optionEnd(words, index + 1, valueOptions);
       const options = words.slice(index + 1, afterOptions);
+      const namesCommand = name === 'command' && namesInsteadOfRuns(options);
 
-      lookup ||= name === 'command' && namesInsteadOfRuns(options);
+      // A wrapper after this one is the name the lookup reports, not a program that runs.
+      if (namesCommand && !lookup) {
+        lookup = true;
+        runningWrapperCount = wrappers.length + 1;
+      }
+
       wrappers.push({ name, index });
       index = afterWrapper(words, afterOptions, valueOptions, fixedArgumentsOf(name, options));
     }
   }
 
-  return { index: Math.min(index, words.length), wrappers, lookup };
+  if (!lookup) {
+    runningWrapperCount = wrappers.length;
+  }
+
+  return { index: Math.min(index, words.length), wrappers, runningWrapperCount, lookup };
 };
 
 // Finds an `env` split string among its options. The scan stops at `--` or at the first operand,
@@ -426,10 +439,10 @@ const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
 // closed, unless a lookup names a command instead of running it.
 export const detachesProcess = (words: readonly string[]): boolean => {
   const expanded = withEnvSplitStrings(words);
-  const { lookup, wrappers } = commandStart(expanded.words);
+  const { lookup, runningWrapperCount, wrappers } = commandStart(expanded.words);
 
-  // A wrapper that already ran before the lookup still forks, whatever the lookup names.
-  const detaches = wrappers.some(({ name, index }) => {
+  // A wrapper that runs before the lookup still forks, whatever the lookup names.
+  const detaches = wrappers.slice(0, runningWrapperCount).some(({ name, index }) => {
     if (name !== 'setsid') {
       return false;
     }

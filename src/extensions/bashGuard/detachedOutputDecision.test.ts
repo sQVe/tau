@@ -588,6 +588,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: true,
   },
   {
+    name: 'a command lookup that only names a setsid fork',
+    command: 'command -v setsid -f 2>/dev/null',
+    blocked: false,
+  },
+  {
     name: 'a detached script the parser cannot parse',
     command: `sh -c "echo 'unterminated" > /tmp/x.log 2>&1 &`,
     blocked: true,
