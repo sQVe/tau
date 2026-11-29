@@ -1,5 +1,20 @@
 # tau
 
+## 1.6.12
+
+### Patch Changes
+
+- [#889](https://github.com/sQVe/tau/pull/889)
+  [`e90514a`](https://github.com/sQVe/tau/commit/e90514a5f320bfea363caf40403e4ffe37dc8fd5) Thanks
+  [@sQVe](https://github.com/sQVe)! - Give five commit tests that run real Git a 30 s budget and
+  retry their temporary repository cleanup.
+
+- [#890](https://github.com/sQVe/tau/pull/890)
+  [`5600461`](https://github.com/sQVe/tau/commit/5600461a30ef5fc7a57dd178c871ede9fd0fda72) Thanks
+  [@sQVe](https://github.com/sQVe)! - Refuse to remove a worker temporary folder that is a mount
+  point, or holds one, before deleting anything. The gate reads `/proc/self/mountinfo`, so on a
+  system without that file, such as macOS, it sees no mounts and the folder is not protected.
+
 ## 1.6.11
 
 ### Patch Changes
