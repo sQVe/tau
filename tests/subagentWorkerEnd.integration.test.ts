@@ -35,3 +35,34 @@ it('reports that the worker ended instead of waiting for its report', async () =
   expect(String(failure)).toContain(worker.workerAddress);
   expect(String(failure)).toContain('exit code 1');
 });
+
+it('names the error that ended a worker which saved no report', async () => {
+  const hc = await startHcSession(onTestFinished);
+
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+
+  vi.stubEnv('HC_SESSION', hc.session);
+
+  vi.resetModules();
+
+  const { fixtureModel } =
+    await import('../src/extensions/subagents/fixtures/controlledProvider.js');
+
+  // The fixture worker reads source.txt in its last model step, so leaving the file out ends its
+  // run with an error and Pi shuts the worker down without a report.
+  const worker = await launchWorkerSession({
+    hc,
+    model: fixtureModel,
+    tauPackage: true,
+    task: 'Edit source.txt and report.',
+    acceptance: ['source.txt says after.'],
+  });
+
+  const failure: unknown = await waitForReport(worker).catch((error: unknown) => error);
+
+  expect(failure).toBeInstanceOf(Error);
+  expect(String(failure)).toContain('exit code 0');
+  expect(String(failure)).toContain('ENOENT');
+});

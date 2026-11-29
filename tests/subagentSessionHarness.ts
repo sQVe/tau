@@ -19,6 +19,7 @@ import { skillTools } from '../src/skillTools.js';
 import { initializeRepository } from './gitRepository.js';
 import type { HcSession } from './hcSessionHarness.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
+import { readWorkerEndReason } from './workerEndReason.js';
 
 type Removal = () => Promise<void> | void;
 
@@ -82,14 +83,21 @@ const throwIfWorkerEnded = async (
     return;
   }
 
-  if (isDone(await readAssignment(worker.assignmentFilePath))) {
+  const saved = await readAssignment(worker.assignmentFilePath);
+  const sessionFile = saved?.session.file;
+
+  if (saved !== undefined && isDone(saved)) {
     return;
   }
 
   const exitCode = String(terminal.exit_code ?? 'unknown');
+  const reason = sessionFile === undefined ? undefined : await readWorkerEndReason(sessionFile);
+
+  // Without the reason, a person cannot tell a refused report from a crashed run.
+  const reasonText = reason === undefined ? '' : ` ${reason}`;
 
   throw new Error(
-    `Worker terminal ${worker.workerAddress} ended (exit code ${exitCode}) before it saved a report or a question to ${worker.assignmentFilePath}.`,
+    `Worker terminal ${worker.workerAddress} ended (exit code ${exitCode}) before it saved a report or a question to ${worker.assignmentFilePath}.${reasonText}`,
   );
 };
 
