@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 
-import { blocks } from '../../../tests/bashGuardCommands.js';
-import { decideDetachedOutput } from './detachedOutputDecision.js';
+import { blockedOutputReason, blocks } from '../../../tests/bashGuardCommands.js';
+import { blockReason, decideDetachedOutput } from './detachedOutputDecision.js';
 
 it.each<{ name: string; command: string; blocked: boolean }>([
   {
@@ -229,3 +229,21 @@ it.each(['constructor', 'toString', '__proto__'])(
     expect(blocks(`${name} 2>/dev/null &`)).toBe(true);
   },
 );
+
+it('blocks a group whose read-opened stderr member hides a failure', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: '{ cmd 2<log; cmd > /tmp/x.log 2>&1; } &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
+});
+
+it('blocks a group whose here-string stderr member hides a failure', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: '{ cmd 2<<<x; cmd > /tmp/x.log 2>&1; } &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
+});

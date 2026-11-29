@@ -8,6 +8,7 @@ import {
   nestedScript,
 } from '../../../tests/bashGuardCommands.js';
 import {
+  blockReason,
   decideDetachedOutput,
   scriptFileReason,
   unreadableStdinReason,
@@ -48,6 +49,66 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     name: 'a backgrounded shell that reads its script from the null device',
     command: 'bash < /dev/null &',
     blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose heredoc feeds another descriptor',
+    command: "bash 3<<'EOF' &\nnohup app 2>/dev/null\nEOF",
+    blocked: false,
+  },
+  {
+    name: 'a piped shell that only redirects another descriptor',
+    command: "printf 'x' | bash 3</dev/null &",
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose stdin duplicates a write-only script file',
+    command: 'bash 1>script.sh 0<&1 &',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose stdin duplicates its own heredoc descriptor',
+    command: "bash 3<<'EOF' 0<&3 &\ntrue\nEOF",
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose heredoc descriptor copy hides a failure',
+    command: "bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose stdin duplicates its own null device output',
+    command: 'bash 1>/dev/null 0<&1 &',
+    blocked: false,
+  },
+  {
+    name: 'a nested shell in a group that feeds its stdin from a script file',
+    command: `printf 'x' | { { bash; } < script.sh; } </dev/null &`,
+    blocked: true,
+  },
+  {
+    name: 'a nested shell in a group whose here-string script discards stderr',
+    command: `printf 'x' | { { bash; } <<< 'nohup app 2>/dev/null'; } </dev/null &`,
+    blocked: true,
+  },
+  {
+    name: 'a nested shell in a group whose here-string script hides nothing',
+    command: `printf 'x' | { { bash; } <<< true; } </dev/null &`,
+    blocked: false,
+  },
+  {
+    name: 'a nested shell in a group that closes its stdin',
+    command: `printf 'x' | { { bash; } <&-; } </dev/null &`,
+    blocked: false,
+  },
+  {
+    name: 'a nested shell that reads its script from a here-string',
+    command: `bash <<< 'bash &'`,
+    blocked: false,
+  },
+  {
+    name: 'a nested shell script that keeps the stdin a parent exec set',
+    command: `exec 0<script.sh; bash -c 'bash &'`,
+    blocked: true,
   },
   {
     name: 'a detached shell that runs a script file it cannot inspect',
@@ -228,6 +289,28 @@ it.each<{ name: string; command: string; blocked: boolean }>([
   expect(blocks(command)).toBe(blocked);
 });
 
+it.each<{ name: string; command: string; reason: string }>([
+  {
+    name: 'a heredoc body reached through a descriptor copy',
+    command: "bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+    reason: blockReason,
+  },
+  {
+    name: 'a write-only script file reached through a descriptor copy',
+    command: 'bash 1>script.sh 0<&1 &',
+    reason: scriptFileReason,
+  },
+  {
+    name: 'a piped shell that only redirects another descriptor',
+    command: "printf 'x' | bash 3</dev/null &",
+    reason: unreadableStdinReason,
+  },
+])('names the reason for $name', ({ command, reason }) => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command });
+
+  expect(blockedOutputReason(decision)).toBe(reason);
+});
+
 it('counts the enclosing script depth for a backgrounded script', () => {
   expect(blocks(nestedBackgroundedScript(2, 3))).toBe(true);
   expect(blocks(nestedBackgroundedScript(1, 2))).toBe(false);
@@ -238,6 +321,24 @@ it('reports the depth budget as unverifiable instead of claiming a detached proc
 
   expect(decision?.block).toBe(true);
   expect(decision?.reason).toContain('nests scripts deeper than the guard can inspect');
+});
+
+it('names a script file a group feeds to a nested shell', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { { bash; } < script.sh; } </dev/null &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('names a detached discard inside a here-string script', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { { bash; } <<< 'nohup app 2>/dev/null'; } </dev/null &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
 });
 
 it('names a script file the guard cannot inspect', () => {
@@ -377,6 +478,15 @@ it('allows a shell whose stdin duplicates the null device', () => {
 
 it('names a script file a duplicated stdin descriptor resolves to', () => {
   const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 3<script.sh 0<&3 &' });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('reads a numeric file operand as a script file instead of a heredoc slot', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: "bash 3<<'EOF' 0<3 &\nnohup app 2>/dev/null\nEOF",
+  });
 
   expect(blockedOutputReason(decision)).toBe(scriptFileReason);
 });

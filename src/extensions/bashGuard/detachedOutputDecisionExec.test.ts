@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 
-import { blocks } from '../../../tests/bashGuardCommands.js';
+import { blockedOutputReason, blocks } from '../../../tests/bashGuardCommands.js';
+import {
+  blockReason,
+  decideDetachedOutput,
+  scriptFileReason,
+  unreadableStdinReason,
+} from './detachedOutputDecision.js';
 
 it.each<{ name: string; command: string; blocked: boolean }>([
   {
@@ -183,6 +189,90 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     command: '2>/dev/null >/nope/x &',
     blocked: true,
   },
+  {
+    name: 'a detached shell after an exec that feeds its stdin from a script file',
+    command: 'exec 0<script.sh; bash &',
+    blocked: true,
+  },
+  {
+    name: 'a detached shell whose stdin duplicates a script file an exec opened',
+    command: 'exec 3<script.sh; bash 0<&3 &',
+    blocked: true,
+  },
+  {
+    name: 'a detached shell in a pipeline after an exec that feeds its stdin',
+    command: 'exec 0<script.sh; bash | cat &',
+    blocked: true,
+  },
+  {
+    name: 'a detached shell in a group after an exec that feeds its stdin',
+    command: 'exec 0<script.sh; { bash; } &',
+    blocked: true,
+  },
+  {
+    name: 'a detached shell after an exec that closes the stdin an earlier exec set',
+    command: 'exec 0<script.sh; exec <&-; bash &',
+    blocked: false,
+  },
+  {
+    name: 'a detached shell whose stdin duplicates a heredoc descriptor an exec also set',
+    command: "exec 3</dev/null; bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
 ])('decides $name', ({ command, blocked }) => {
   expect(blocks(command)).toBe(blocked);
+});
+
+it('names the hidden failure of a heredoc reached through a descriptor copy after an exec', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: "exec 3</dev/null; bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
+});
+
+it('names a script file a detached shell reads through an exec', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'exec 0<script.sh; bash &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('names a script file a detached shell duplicates from an exec descriptor', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'exec 3<script.sh; bash 0<&3 &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('names a script file a detached shell reads in a pipeline after an exec', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'exec 0<script.sh; bash | cat &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('names a script file a detached shell reads in a group after an exec', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'exec 0<script.sh; { bash; } &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('names an unreadable standard input when a pipeline feeds a shell after an exec', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'exec 0<script.sh; cat | bash &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
 });

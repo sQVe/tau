@@ -17,10 +17,11 @@ import {
   discardsStderr,
   isDescriptor,
   isDevNull,
+  numericDescriptorOf,
   showsStderr,
   streamsOf,
 } from './detachedStreams.js';
-import type { Streams } from './detachedStreams.js';
+import type { StreamTarget, Streams } from './detachedStreams.js';
 
 export interface DetachedOutputFacts {
   toolName: string;
@@ -68,13 +69,6 @@ type CommandScript =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'unreadableStdin' }
   | { readonly kind: 'file' };
-
-type StdinInput = ShellInput & { readonly kind: Exclude<ShellInput['kind'], 'duplicate'> };
-
-type StdinSlot =
-  | { readonly kind: 'input'; readonly input: StdinInput; readonly index: number }
-  | { readonly kind: 'closed' }
-  | { readonly kind: 'unknown' };
 
 const maximumDepth = 4;
 
@@ -152,30 +146,40 @@ const scriptFacts = (
   return membersFacts(factsOf, scope, undefined, depth);
 };
 
-// A shell reads its script from the last redirection that feeds descriptor 0 when no `-c` word names
-// one. Bash uses the last redirection, and a script file it reads from stdin is as unreadable as a
-// file operand. A duplicate descriptor copies what its target named at that point in the list.
-const isStdinInput = (input: ShellInput): input is StdinInput => input.kind !== 'duplicate';
+const descriptorOf = (input: ShellInput): number => Number(input.descriptor ?? 0);
 
-const stdinSlotOf = (inputs: readonly ShellInput[]): StdinSlot | undefined => {
-  const open = new Map<number, StdinSlot>();
-  let stdin: StdinSlot | undefined;
+const redirectsOwnStdin = (inputs: readonly ShellInput[]): boolean =>
+  inputs.some((input) => descriptorOf(input) === 0);
+
+const heredocSlotOf = (
+  input: ShellInput,
+  index: number,
+  slots: ReadonlyMap<number, number | undefined>,
+): number | undefined => {
+  if (input.kind === 'heredoc') {
+    return index;
+  }
+
+  if (input.kind !== 'duplicate') {
+    return undefined;
+  }
+
+  const target = numericDescriptorOf(input.target);
+
+  return target === undefined ? undefined : slots.get(target);
+};
+
+// A duplicate copies the slot its target names at that point, so a heredoc that reaches descriptor 0
+// through a copy still feeds the shell's script.
+const stdinHeredocIndex = (inputs: readonly ShellInput[]): number | undefined => {
+  const slots = new Map<number, number | undefined>();
+  let stdin: number | undefined;
 
   for (const [index, input] of inputs.entries()) {
-    const descriptor = Number(input.descriptor ?? 0);
-    let slot: StdinSlot;
+    const descriptor = descriptorOf(input);
+    const slot = heredocSlotOf(input, index, slots);
 
-    if (isStdinInput(input)) {
-      slot = { kind: 'input', input, index };
-    } else if (input.target === '-') {
-      slot = { kind: 'closed' };
-    } else if (!isDescriptor(input.target)) {
-      slot = { kind: 'unknown' };
-    } else {
-      slot = open.get(Number(input.target)) ?? { kind: 'unknown' };
-    }
-
-    open.set(descriptor, slot);
+    slots.set(descriptor, slot);
 
     if (descriptor === 0) {
       stdin = slot;
@@ -195,44 +199,65 @@ const heredocBodyFor = (command: ShellCommand, index: number): string | undefine
   return command.heredocs[position - 1]?.body;
 };
 
-const stdinScriptOf = (command: ShellCommand, pipedStdin: boolean): CommandScript => {
+const scriptOfTarget = (target: StreamTarget | undefined): CommandScript => {
+  if (target === undefined || target.kind === 'closed') {
+    return { kind: 'none' };
+  }
+
+  if (target.kind === 'file') {
+    return isDevNull(target.path) ? { kind: 'none' } : { kind: 'file' };
+  }
+
+  if (target.kind === 'text') {
+    return { kind: 'script', script: target.text };
+  }
+
+  return { kind: 'unreadableStdin' };
+};
+
+const stdinScriptOf = (
+  command: ShellCommand,
+  streams: Streams,
+  pipedStdin: boolean,
+): CommandScript => {
   if (shellNameOf(command.arguments) === undefined) {
     return { kind: 'none' };
   }
 
-  const slot = stdinSlotOf(command.inputs);
+  const heredocIndex = stdinHeredocIndex(command.inputs);
 
-  if (slot === undefined) {
-    return pipedStdin ? { kind: 'unreadableStdin' } : { kind: 'none' };
+  if (heredocIndex !== undefined) {
+    const body = heredocBodyFor(command, heredocIndex);
+
+    return body === undefined ? { kind: 'unreadableStdin' } : { kind: 'script', script: body };
   }
 
-  if (slot.kind === 'closed') {
-    return { kind: 'none' };
-  }
+  const hasOwnStdin = redirectsOwnStdin(command.inputs);
 
-  if (slot.kind === 'unknown') {
+  if (!hasOwnStdin && pipedStdin) {
     return { kind: 'unreadableStdin' };
   }
 
-  const { input, index } = slot;
-
-  switch (input.kind) {
-    case 'heredoc': {
-      const body = heredocBodyFor(command, index);
-
-      return body === undefined ? { kind: 'unreadableStdin' } : { kind: 'script', script: body };
-    }
-
-    case 'hereString':
-      return { kind: 'script', script: input.target };
-    case 'file':
-      return isDevNull(input.target) ? { kind: 'none' } : { kind: 'file' };
-    default:
-      return input.kind satisfies never;
-  }
+  return scriptOfTarget(streams.get(0));
 };
 
-const commandScriptOf = (command: ShellCommand, pipedStdin: boolean): CommandScript => {
+const scriptInherited = (command: ShellCommand, streams: Streams): Streams => {
+  if (shellScriptOf(command.arguments).kind !== 'none') {
+    return streams;
+  }
+
+  const inherited = new Map(streams);
+
+  inherited.delete(0);
+
+  return inherited;
+};
+
+const commandScriptOf = (
+  command: ShellCommand,
+  streams: Streams,
+  pipedStdin: boolean,
+): CommandScript => {
   const shellScript = shellScriptOf(command.arguments);
 
   if (shellScript.kind === 'unreadable') {
@@ -245,7 +270,7 @@ const commandScriptOf = (command: ShellCommand, pipedStdin: boolean): CommandScr
 
   return shellScript.kind === 'script'
     ? { kind: 'script', script: shellScript.script }
-    : stdinScriptOf(command, pipedStdin);
+    : stdinScriptOf(command, streams, pipedStdin);
 };
 
 const uninspectableFailure = (kind: Uninspectable): HiddenFailure | undefined => {
@@ -289,7 +314,7 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
   const enclosing = enclosingOf(scope, index, pipeStdout);
   const own = streamsOf(command, enclosing);
   const ownDiscards = command.redirections.length > 0 && discardsStderr(own);
-  const script = commandScriptOf(command, scope.pipedInputs.has(index));
+  const script = commandScriptOf(command, own, scope.pipedInputs.has(index));
 
   if (script.kind === 'unreadable') {
     return unreadableFacts;
@@ -304,7 +329,7 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
   }
 
   if (script.kind === 'script') {
-    const nested = scriptFacts(compoundFacts, script.script, own, depth);
+    const nested = scriptFacts(compoundFacts, script.script, scriptInherited(command, own), depth);
 
     return {
       shows: nested.shows,
@@ -366,7 +391,7 @@ const hidesFailure = (
 
   const pipeStdout = pipelineStdout(scope, index);
   const own = streamsOf(command, enclosingOf(scope, index, pipeStdout));
-  const script = commandScriptOf(command, scope.pipedInputs.has(index));
+  const script = commandScriptOf(command, own, scope.pipedInputs.has(index));
   const scriptFailure = unreadableScriptFailure(script);
 
   if (scriptFailure !== undefined) {
@@ -437,7 +462,8 @@ const nestedScriptFailure = (
     return undefined;
   }
 
-  const script = commandScriptOf(command, scope.pipedInputs.has(index));
+  const own = streamsOf(command, enclosingOf(scope, index, pipelineStdout(scope, index)));
+  const script = commandScriptOf(command, own, scope.pipedInputs.has(index));
   const scriptFailure = unreadableScriptFailure(script);
 
   if (scriptFailure !== undefined) {
@@ -462,9 +488,7 @@ const nestedScriptFailure = (
     return undefined;
   }
 
-  const inherited = streamsOf(command, enclosingOf(scope, index, pipelineStdout(scope, index)));
-
-  const nested = compoundScope(parsed.commands, inherited);
+  const nested = compoundScope(parsed.commands, scriptInherited(command, own));
 
   for (let nestedIndex = 0; nestedIndex < parsed.commands.length; nestedIndex += 1) {
     const nestedFailure = judge(nested, nestedIndex, depth + 1);
