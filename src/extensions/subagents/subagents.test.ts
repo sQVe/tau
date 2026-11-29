@@ -3,12 +3,13 @@ import { expect, it, vi } from 'vitest';
 
 import { fakeExtensionApi } from '../../../tests/extensionApi.js';
 import type { EventWatch } from './eventWatch.js';
-import { registerWorkerScan } from './subagents.js';
+import { abandonedSnapshotSink, registerWorkerScan } from './subagents.js';
 import type { WorkerScan, WorkerScanContext } from './workerScan.js';
 
 const createScan = (drain: () => Promise<void> = () => Promise.resolve()) => {
   const calls: WorkerScanContext[] = [];
   const drainSpy = vi.fn<() => Promise<void>>(drain);
+  const queueRemoval = vi.fn<WorkerScan['queueRemoval']>();
 
   const scan: WorkerScan = {
     scan: (context) => {
@@ -18,16 +19,18 @@ const createScan = (drain: () => Promise<void> = () => Promise.resolve()) => {
     },
     clear: vi.fn<() => void>(),
     drain: drainSpy,
+    queueRemoval,
   };
 
-  return { scan, calls, drain: drainSpy };
+  return { scan, calls, drain: drainSpy, queueRemoval };
 };
 
 const createEvents = () => {
   const start = vi.fn<(context: WorkerScanContext) => void>();
   const stop = vi.fn<() => void>();
+  const request = vi.fn<() => void>();
 
-  return { events: { start, stop } as EventWatch, start, stop };
+  return { events: { start, stop, request } as EventWatch, start, stop, request };
 };
 
 const contextOf = (): ExtensionContext =>
@@ -37,6 +40,17 @@ const contextOf = (): ExtensionContext =>
     isIdle: () => true,
     signal: undefined,
   }) as unknown as ExtensionContext;
+
+it('queues an abandoned snapshot and requests a scan', () => {
+  const { scan, queueRemoval } = createScan();
+  const events = createEvents();
+  const removal = { folder: '/agent/tmp/tau-worker-packages/launch-a', message: 'kept' };
+
+  abandonedSnapshotSink(scan, events.events)(removal);
+
+  expect(queueRemoval).toHaveBeenCalledWith(removal);
+  expect(events.request).toHaveBeenCalledTimes(1);
+});
 
 it('starts the event watch and a scan at session start', () => {
   const fake = fakeExtensionApi();

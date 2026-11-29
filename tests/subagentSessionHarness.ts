@@ -334,6 +334,7 @@ export const launchWorkerSession = async (
     readSkillTools: () => ({}),
     agentDirectory,
     processEnvironment: { ...options.hc.environment, PATH: managerPath },
+    onAbandonedSnapshot: () => undefined,
     ...(workerArgv === undefined ? {} : { buildCommand: () => workerArgv }),
     ...(options.tauPackage === true ? { buildCommand: tauPackageCommand } : {}),
   };

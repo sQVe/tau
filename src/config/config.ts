@@ -182,8 +182,8 @@ export const notifyOnce = (
     return;
   }
 
-  reported.add(reportedId(source, fresh));
   ui.notify(message, level);
+  reported.add(reportedId(source, fresh));
 };
 
 // Warns once per session for each file and unknown key path in `value`. `known` lists the keys the

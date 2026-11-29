@@ -4,6 +4,7 @@ import { notifyOnce } from '../../config/config.js';
 import { errorMessage } from '../../errors.js';
 import { currentTerminalAddress } from '../../hc/hc.js';
 import type { HcRuntime } from '../../hc/hc.js';
+import { abandonedSnapshotNoticeText } from './abandonedSnapshotNotice.js';
 import { retryDelay } from './deadlineDecision.js';
 import type { DeadlineWatchdog } from './deadlineWatchdog.js';
 import { readWorkerChildren } from './workerDelivery.js';
@@ -19,6 +20,7 @@ export type WorkerScanContext = Pick<
 export interface WorkerScan {
   scan: (context: WorkerScanContext) => Promise<void>;
   clear: () => void;
+  queueRemoval: (removal: FailedRemoval) => void;
   // Joins the runs queued so far. A retry that a timer scheduled is not part of the join, so a
   // caller clears first to cancel it.
   drain: () => Promise<void>;
@@ -57,6 +59,23 @@ const notifyRemovalFailure = (context: WorkerScanContext, removal: FailedRemoval
   }
 };
 
+const notifyAbandonedSnapshot = (context: WorkerScanContext, removal: FailedRemoval): boolean => {
+  try {
+    notifyOnce(
+      context.ui,
+      'worker-folder-sweep',
+      removal.folder,
+      abandonedSnapshotNoticeText(removal.message),
+      'error',
+    );
+
+    return true;
+  } catch {
+    // A replaced session makes its old context stale, so the entry waits for the next scan.
+    return false;
+  }
+};
+
 export const createWorkerScan = (
   hc: HcRuntime,
   delivery: WorkerDelivery,
@@ -69,6 +88,7 @@ export const createWorkerScan = (
   let stopped = false;
   let clears = 0;
   let active: AbortController | undefined;
+  let pendingRemovals: readonly FailedRemoval[] = [];
 
   const clearRetry = (): void => {
     if (retry === undefined) {
@@ -119,6 +139,20 @@ export const createWorkerScan = (
     }
   };
 
+  const reportQueuedRemovals = (context: WorkerScanContext, runtime: HcRuntime): void => {
+    let reported = 0;
+
+    for (const removal of pendingRemovals) {
+      if (isRunAborted(runtime) || !notifyAbandonedSnapshot(context, removal)) {
+        break;
+      }
+
+      reported += 1;
+    }
+
+    pendingRemovals = pendingRemovals.slice(reported);
+  };
+
   const sweepFolders = async (context: WorkerScanContext, runtime: HcRuntime): Promise<void> => {
     const sweep = await readSweep(runtime);
 
@@ -139,6 +173,8 @@ export const createWorkerScan = (
 
       notify();
     }
+
+    reportQueuedRemovals(context, runtime);
   };
 
   const runDeadlineStep = async (
@@ -247,6 +283,9 @@ export const createWorkerScan = (
       stopped = true;
       clearRetry();
       active?.abort();
+    },
+    queueRemoval: (removal) => {
+      pendingRemovals = [...pendingRemovals, removal];
     },
     drain: () => tail,
   };

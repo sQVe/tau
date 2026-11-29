@@ -118,6 +118,7 @@ it('installs each profile package that settings do not already load, one at a ti
     },
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'launch'),
   );
 
@@ -139,6 +140,7 @@ it('skips a local profile package that user settings name relative to the agent 
     { ...loadout, packages: [join(loadout.agentDirectory, 'probe')] },
     () => manager,
     signal,
+    () => undefined,
   );
 
   expect(sources).toEqual([]);
@@ -152,6 +154,7 @@ it('skips a local profile package that user settings name as npm with a leading 
     { ...loadout, packages: [join(loadout.agentDirectory, 'npm:probe')] },
     () => manager,
     signal,
+    () => undefined,
   );
 
   expect(sources).toEqual([]);
@@ -165,6 +168,7 @@ it('reads a profile package named npm with a leading space as a local path', asy
     { ...loadout, packages: [' npm:probe'] },
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'launch'),
   );
 
@@ -178,6 +182,7 @@ it('passes git profile packages to Pi unresolved, with or without a leading spac
     { ...loadout, packages: ['git:github.com/user/tool', ' https://github.com/user/other'] },
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'launch'),
   );
 
@@ -195,6 +200,7 @@ it('keeps the first launch package content when a later install replaces the sha
     packages('npm:shared@1'),
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'first'),
   );
 
@@ -202,6 +208,7 @@ it('keeps the first launch package content when a later install replaces the sha
     packages('npm:shared@2'),
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'second'),
   );
 
@@ -246,6 +253,7 @@ it.each([
       { ...loadout, packages: [source] },
       () => manager,
       signal,
+      () => undefined,
       snapshot,
     );
 
@@ -278,6 +286,7 @@ it('keeps each source snapshot when another install replaces the prefix between 
     { ...loadout, packages: ['npm:shared@1', 'npm:other'] },
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'interleaved'),
   );
 
@@ -313,6 +322,7 @@ it('fails a launch whose package cannot be snapshotted and leaves no snapshot', 
     { ...loadout, packages: [source] },
     () => manager,
     signal,
+    () => undefined,
     snapshot,
   ).catch((error: unknown) => error);
 
@@ -340,7 +350,7 @@ it.each([
   const abort = new AbortController();
   const packages = { ...loadout, packages: ['npm:slow', 'npm:later'] };
 
-  const installing = installWorkerPackages(packages, pendingManager, abort.signal);
+  const installing = installWorkerPackages(packages, pendingManager, abort.signal, () => undefined);
 
   abort.abort(reason);
 
@@ -354,6 +364,7 @@ it('reads a file URL package as the local path it names', async () => {
     { ...loadout, packages: ['/work/shared', 'file:///work/probe'] },
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'launch'),
   );
 
@@ -370,6 +381,7 @@ it('stops at the first package that fails to install and names it', async () => 
       { ...loadout, packages: ['npm:broken', 'npm:later'] },
       () => manager,
       signal,
+      () => undefined,
     ),
   ).rejects.toThrow('Worker profile package npm:broken failed to install: npm install failed');
 
@@ -380,7 +392,12 @@ it('refuses a package that installs no Pi resources and names it', async () => {
   const { manager } = fakeManager([], new Set(['empty:npm:offline']));
 
   await expect(
-    installWorkerPackages({ ...loadout, packages: ['npm:offline'] }, () => manager, signal),
+    installWorkerPackages(
+      { ...loadout, packages: ['npm:offline'] },
+      () => manager,
+      signal,
+      () => undefined,
+    ),
   ).rejects.toThrow('Worker profile package npm:offline');
 });
 
@@ -388,7 +405,12 @@ it('refuses a remote package whose resources have no package root and names it',
   const { manager } = fakeManager([], new Set(['noroot:npm:noroot']));
 
   await expect(
-    installWorkerPackages({ ...loadout, packages: ['npm:noroot'] }, () => manager, signal),
+    installWorkerPackages(
+      { ...loadout, packages: ['npm:noroot'] },
+      () => manager,
+      signal,
+      () => undefined,
+    ),
   ).rejects.toThrow(
     'Worker profile package npm:noroot installed without a package root; check the source.',
   );
@@ -399,7 +421,9 @@ const settingsRead = (): WorkerPackageManager => {
 };
 
 it('reads no settings for a profile without packages', async () => {
-  await expect(installWorkerPackages(loadout, settingsRead, signal)).resolves.toEqual([]);
+  await expect(
+    installWorkerPackages(loadout, settingsRead, signal, () => undefined),
+  ).resolves.toEqual([]);
 });
 
 // Installs settle only when the test says, and record how many run at once.
@@ -467,6 +491,7 @@ const launchPackage = (
     { ...loadout, packages: [source] },
     installs.manager,
     launchSignal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, launchIdFor(source)),
   );
 
@@ -541,6 +566,7 @@ it('skips a local profile package that project settings name relative to the pro
     { ...loadout, packages: ['.pi/probe'] },
     () => manager,
     signal,
+    () => undefined,
   );
 
   expect(sources).toEqual([]);
@@ -554,6 +580,7 @@ it('expands a home directory and trims whitespace in local profile packages', as
     { ...loadout, packages: ['~', '~/probe', ' /work/spaced '] },
     () => manager,
     signal,
+    () => undefined,
     snapshotDirectory(loadout.agentDirectory, 'launch'),
   );
 
@@ -571,6 +598,7 @@ it('keeps the install error as the cause of a failed package install', async () 
     { ...loadout, packages: ['npm:broken'] },
     () => manager,
     signal,
+    () => undefined,
   ).catch((error: unknown) => error);
 
   expect((failure as Error).cause).toEqual(new Error('npm install failed'));
@@ -603,7 +631,12 @@ it.each([
       settingsManager: SettingsManager.create(cwd, agentDirectory),
     }).resolve();
 
-    const sources = await installWorkerPackages(workerLoadout, piPackageManager, signal);
+    const sources = await installWorkerPackages(
+      workerLoadout,
+      piPackageManager,
+      signal,
+      () => undefined,
+    );
 
     expect(piLoads.extensions.map((resource) => resource.path)).toEqual([extension]);
     expect(sources).toEqual([]);

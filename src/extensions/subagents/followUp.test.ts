@@ -129,6 +129,7 @@ const setup = (): {
     readSkillTools: () => ({}),
     agentDirectory: directory,
     processEnvironment: { PATH: process.env.PATH },
+    onAbandonedSnapshot: () => undefined,
     buildCommand: () => ['sleep', '60'],
   };
 

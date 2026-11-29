@@ -48,6 +48,7 @@ it('launches a background worker as an hc child with tau labels', async ({ onTes
     readSkillTools: () => ({}),
     agentDirectory: fixture.directory,
     processEnvironment: { ...hc.environment, PATH: process.env.PATH },
+    onAbandonedSnapshot: () => undefined,
     buildCommand: () => ['sleep', '60'],
   };
 
@@ -131,6 +132,7 @@ it('gives a launched worker the private session paths when the manager environme
       XDG_RUNTIME_DIR: realRuntimeDirectory,
       XDG_STATE_HOME: realStateHome,
     },
+    onAbandonedSnapshot: () => undefined,
     // The shell creates the target before env writes to it, so the file appears whole only after mv.
     buildCommand: () => [
       'sh',
