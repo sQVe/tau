@@ -17,6 +17,7 @@ it.each([
     expected: { kind: 'inlineCode', attached: "'git commit'", takesValue: false },
   },
   { word: '-sc', expected: { kind: 'inlineCode', attached: undefined, takesValue: false } },
+  { word: '-cc', expected: { kind: 'inlineCode', attached: 'c', takesValue: false } },
   { word: '-co', expected: { kind: 'inlineCode', attached: 'o', takesValue: true } },
   { word: '-s', expected: { kind: 'stdin', enabled: true, takesValue: false } },
   { word: '+s', expected: { kind: 'stdin', enabled: false, takesValue: false } },
@@ -29,6 +30,7 @@ it.each([
   { word: '-oc', expected: { kind: 'plain' } },
   { word: '+c', expected: { kind: 'plain' } },
   { word: '--restricted', expected: { kind: 'plain' } },
+  { word: 'xargs', expected: { kind: 'plain' } },
   { word: 'script.sh', expected: { kind: 'plain' } },
 ] satisfies { word: string; expected: ShellOptionWord }[])(
   'classifies $word as $expected.kind',
@@ -42,6 +44,7 @@ it.each([
   { word: '-co', takesValue: true },
   { word: '--rcfile', takesValue: true },
   { word: '-oc', takesValue: false },
+  { word: '-o5', takesValue: false },
   { word: '--stdin', takesValue: false },
   { word: '-c', takesValue: false },
   { word: 'script.sh', takesValue: false },
