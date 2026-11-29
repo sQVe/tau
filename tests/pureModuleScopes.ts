@@ -74,6 +74,7 @@ export interface ScopeFacts {
   enterFunction: (node: FunctionNode) => void;
   enterList: (node: StatementList) => void;
   enterLoop: (node: ForInStatement | ForOfStatement) => void;
+  enterStatement: () => void;
   exit: () => void;
   exitConditional: () => void;
   exitList: () => void;
@@ -332,6 +333,7 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   'DoWhileStatement:exit': facts.exitConditional,
   'CallExpression:exit': facts.callExpression,
   'ExpressionStatement:exit': facts.callStatement,
+  ExpressionStatement: facts.enterStatement,
   ForInStatement: facts.enterLoop,
   'ForInStatement:exit': facts.exitLoop,
   ForOfStatement: facts.enterLoop,
@@ -599,7 +601,12 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   const writeTop = (frame: Frame): boolean => conditionalDepth === 0 && inBodyList(frame);
 
-  const applyDefinite = (variable: Variable, path: string | undefined, at: number): void => {
+  const applyDefinite = (
+    variable: Variable,
+    path: string | undefined,
+    at: number,
+    suspended: boolean,
+  ): void => {
     const frame = currentFrame();
 
     frame.definite.set(variable, {
@@ -607,7 +614,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       body: undefined,
       list: currentList(),
       path,
-      suspended: frame.suspended,
+      suspended,
       top: writeTop(frame),
     });
 
@@ -785,7 +792,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
 
     if (conditionalDepth === 0) {
-      applyDefinite(variable, path, node.start);
+      applyDefinite(variable, path, node.start, currentFrame().suspended);
     } else {
       addPossible(variable, path);
     }
@@ -1009,11 +1016,12 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     effect: FunctionEffect,
     definite: boolean,
     settled: boolean,
+    suspended: boolean,
     at: number,
   ): void => {
     for (const [target, path] of effect.definite) {
       if (definite) {
-        applyDefinite(target, path, at);
+        applyDefinite(target, path, at, suspended);
       } else {
         addPossible(target, path);
       }
@@ -1021,7 +1029,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     for (const [target, path] of effect.settled) {
       if (settled) {
-        applyDefinite(target, path, at);
+        applyDefinite(target, path, at, suspended);
       } else {
         addPossible(target, path);
       }
@@ -1062,9 +1070,18 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return value.type === 'CallExpression' ? { awaited, call: value } : undefined;
   };
 
+  // A statement's own await suspends the frame only after the call runs, so the effect keeps the
+  // suspension state the frame had when the statement started.
+  const statementSuspension: boolean[] = [];
+
+  const enterStatement = (): void => {
+    statementSuspension.push(currentFrame().suspended);
+  };
+
   // A call runs its function's writes. Only a call statement that runs unconditionally makes them
   // definite; any other call can add a global value and clears nothing.
   const callStatement = (node: ExpressionStatement): void => {
+    const suspended = statementSuspension.pop() ?? currentFrame().suspended;
     const statement = calledByStatement(node);
 
     if (statement === undefined) {
@@ -1079,14 +1096,14 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     const definite = conditionalDepth === 0;
 
-    applyEffect(effect, definite, definite && statement.awaited, node.start);
+    applyEffect(effect, definite, definite && statement.awaited, suspended, node.start);
   };
 
   const callExpression = (node: CallExpression): void => {
     const effect = effectOfCall(node);
 
     if (effect !== undefined) {
-      applyEffect(effect, false, false, node.start);
+      applyEffect(effect, false, false, currentFrame().suspended, node.start);
     }
   };
 
@@ -1101,6 +1118,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     enterFunction,
     enterList,
     enterLoop,
+    enterStatement,
     exit,
     exitConditional,
     exitList,
