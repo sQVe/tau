@@ -36,7 +36,13 @@ export type DetachedOutputDecision = BlockedDetachedOutput | undefined;
 
 // Whether a reader sees a compound's failure, whether a command inside it throws stderr away, and
 // whether the command's own redirection does.
-type Uninspectable = 'none' | 'unparseable' | 'depth' | 'unreadable' | 'unreadableFile';
+type Uninspectable =
+  | 'none'
+  | 'unparseable'
+  | 'depth'
+  | 'unreadable'
+  | 'unreadableStdin'
+  | 'unreadableFile';
 
 interface CompoundFacts {
   readonly shows: boolean;
@@ -47,12 +53,20 @@ interface CompoundFacts {
 }
 
 type CompoundFactsOf = (scope: CompoundScope, index: number, depth: number) => CompoundFacts;
-type HiddenFailure = 'hidden' | 'unreadable' | 'unreadableFile' | 'unparseable' | 'unverifiable';
+
+type HiddenFailure =
+  | 'hidden'
+  | 'unreadable'
+  | 'unreadableStdin'
+  | 'unreadableFile'
+  | 'unparseable'
+  | 'unverifiable';
 
 type CommandScript =
   | { readonly kind: 'none' }
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'unreadable' }
+  | { readonly kind: 'unreadableStdin' }
   | { readonly kind: 'file' };
 
 const maximumDepth = 4;
@@ -83,6 +97,13 @@ const unreadableFacts: CompoundFacts = {
   discards: false,
   ownDiscards: false,
   uninspectable: 'unreadable',
+};
+
+const unreadableStdinFacts: CompoundFacts = {
+  shows: false,
+  discards: false,
+  ownDiscards: false,
+  uninspectable: 'unreadableStdin',
 };
 
 const unreadableFileFacts: CompoundFacts = {
@@ -174,7 +195,8 @@ const stdinScriptOf = (command: ShellCommand): CommandScript => {
       heredocIndex += 1;
 
       if (namesStdin(input.descriptor)) {
-        script = body === undefined ? { kind: 'unreadable' } : { kind: 'script', script: body };
+        script =
+          body === undefined ? { kind: 'unreadableStdin' } : { kind: 'script', script: body };
       }
 
       continue;
@@ -194,8 +216,7 @@ const stdinScriptOf = (command: ShellCommand): CommandScript => {
 
         break;
       case 'duplicate':
-        // A duplicated descriptor can carry a script the guard cannot read.
-        script = { kind: 'unreadable' };
+        script = { kind: 'unreadableStdin' };
 
         break;
       default:
@@ -231,6 +252,10 @@ const uninspectableFailure = (kind: Uninspectable): HiddenFailure | undefined =>
     return 'unreadable';
   }
 
+  if (kind === 'unreadableStdin') {
+    return 'unreadableStdin';
+  }
+
   if (kind === 'unreadableFile') {
     return 'unreadableFile';
   }
@@ -263,6 +288,10 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
 
   if (script.kind === 'unreadable') {
     return unreadableFacts;
+  }
+
+  if (script.kind === 'unreadableStdin') {
+    return unreadableStdinFacts;
   }
 
   if (script.kind === 'file') {
@@ -300,6 +329,18 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
 const insideBackgroundedGroup = (commands: readonly ShellCommand[], index: number): boolean =>
   innermostGroupOf(commands, index)?.closing.background === true;
 
+const unreadableScriptFailure = (script: CommandScript): HiddenFailure | undefined => {
+  if (script.kind === 'unreadable') {
+    return 'unreadable';
+  }
+
+  if (script.kind === 'unreadableStdin') {
+    return 'unreadableStdin';
+  }
+
+  return script.kind === 'file' ? 'unreadableFile' : undefined;
+};
+
 const hidesFailure = (
   scope: CompoundScope,
   index: number,
@@ -321,13 +362,10 @@ const hidesFailure = (
   const pipeStdout = pipelineStdout(scope, index);
   const own = streamsOf(command, enclosingOf(scope, index, pipeStdout));
   const script = commandScriptOf(command);
+  const scriptFailure = unreadableScriptFailure(script);
 
-  if (script.kind === 'unreadable') {
-    return 'unreadable';
-  }
-
-  if (script.kind === 'file') {
-    return 'unreadableFile';
+  if (scriptFailure !== undefined) {
+    return scriptFailure;
   }
 
   const hasNestedCommand = script.kind === 'script' || command.group !== undefined;
@@ -395,16 +433,13 @@ const nestedScriptFailure = (
   }
 
   const script = commandScriptOf(command);
+  const scriptFailure = unreadableScriptFailure(script);
 
-  if (script.kind === 'unreadable') {
-    return 'unreadable';
+  if (scriptFailure !== undefined) {
+    return scriptFailure;
   }
 
-  if (script.kind === 'file') {
-    return 'unreadableFile';
-  }
-
-  if (script.kind === 'none') {
+  if (script.kind !== 'script') {
     return undefined;
   }
 
@@ -478,6 +513,9 @@ export const unparseableReason =
 export const unreadableReason =
   'This bash command has an `env -S` value that depends on the environment, so the guard cannot tell whether it hides a failure. Write the value out in full, or write its output to a log file such as `> /tmp/<name>.log 2>&1` and read it before reporting the effect.';
 
+export const unreadableStdinReason =
+  'This bash command runs a shell whose script comes from a standard input the guard cannot read, so a hidden failure cannot be ruled out. Pass the script with `-c` instead; a log file does not clear this block.';
+
 export const scriptFileReason =
   'This bash command runs a shell script file that the guard cannot inspect, so a hidden failure cannot be ruled out. Read the script and run its commands in this bash command instead; a log file does not clear this block.';
 
@@ -519,6 +557,7 @@ export const decideDetachedOutput = (facts: DetachedOutputFacts): DetachedOutput
 
   const reasons: Readonly<Record<Exclude<HiddenFailure, 'hidden'>, string>> = {
     unreadable: unreadableReason,
+    unreadableStdin: unreadableStdinReason,
     unreadableFile: scriptFileReason,
     unparseable: unparseableReason,
     unverifiable: unverifiableReason,

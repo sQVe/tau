@@ -7,7 +7,7 @@ import {
   nohupClose,
 } from '../../../tests/bashGuardCommands.js';
 import { quoteShellArgument } from '../../shell/shell.js';
-import { decideDetachedOutput, unreadableReason } from './detachedOutputDecision.js';
+import { decideDetachedOutput, unreadableStdinReason } from './detachedOutputDecision.js';
 
 const blocks = (command: string): boolean =>
   decideDetachedOutput({ toolName: 'bash', command })?.block === true;
@@ -242,6 +242,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
   {
     name: 'a detached pipeline whose middle element discards the merged stream',
     command: 'cmd 2>&1 | cat >/dev/null | cat &',
+    blocked: true,
+  },
+  {
+    name: 'a detached group whose middle pipeline element closes its stdout',
+    command: '( cmd 2>&1 | cat >&- | cat ) 2>/tmp/outer.log &',
     blocked: true,
   },
   {
@@ -949,7 +954,16 @@ it('names a script file the guard cannot inspect', () => {
 it('names a script the guard cannot read from a duplicated stdin descriptor', () => {
   const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 0<&3 &' });
 
-  expect(blockedOutputReason(decision)).toBe(unreadableReason);
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input when a heredoc has no body', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'bash <<EOF\n$(bash <<INNER)\nEOF',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
 });
 
 it('fails closed when the command nests deeper than the parser inspects', () => {
