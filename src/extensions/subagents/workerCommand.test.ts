@@ -7,12 +7,7 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
 import { skillTools } from '../../skillTools.js';
 import { fixtureLoadout } from './fixtures/loadout.js';
-import {
-  workerArguments,
-  workerCommand,
-  workerEnvironment,
-  workerExtensionEntries,
-} from './workerCommand.js';
+import { workerArguments, workerCommand, workerEnvironment } from './workerCommand.js';
 import { workerStartMessage } from './workerStart.js';
 
 afterEach(() => {
@@ -151,7 +146,15 @@ it('ends the Pi arguments with the start message after the extension flags', () 
 it('loads every built-in extension entry point behind an -e flag', () => {
   const commandLine = workerArguments(sessionFile, fixtureLoadout('/tmp'), [], skillTools);
 
-  for (const entry of workerExtensionEntries()) {
+  const entryPoints = [
+    fileURLToPath(new URL('../toolResultRedaction/toolResultRedaction.ts', import.meta.url)),
+    fileURLToPath(new URL('./workerBashGuard.ts', import.meta.url)),
+    fileURLToPath(new URL('./workerExtension.ts', import.meta.url)),
+    fileURLToPath(new URL('../inbox/inbox.ts', import.meta.url)),
+    fileURLToPath(new URL('../verification/workerRecord.ts', import.meta.url)),
+  ];
+
+  for (const entry of entryPoints) {
     expect(commandLine[commandLine.indexOf(entry) - 1]).toBe('-e');
   }
 });
