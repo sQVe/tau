@@ -259,7 +259,6 @@ const annotationKeywords: ReadonlySet<string> = new Set([
   'title',
 ]);
 
-// A key inside one of these maps is a name, not a keyword.
 const propertyNameMapKeywords: ReadonlySet<string> = new Set([
   '$defs',
   'definitions',

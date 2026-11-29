@@ -12,7 +12,6 @@ import type { ExecCall, ExecFake } from './execFake.js';
 
 export type HerdrAppCommand = 'ls' | 'pane.split' | 'space.new' | 'tab.new';
 
-// A launch starts a terminal.
 type LaunchCommand = Extract<HerdrAppCommand, 'pane.split' | 'space.new' | 'tab.new'>;
 
 type SpaceOrTabCommand = Extract<HerdrAppCommand, 'space.new' | 'tab.new'>;
@@ -286,11 +285,8 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
   const exec: Exec = async (command, commandArguments, execOptions) => {
     const key = keyOf(command, commandArguments);
 
-    // The launch commands, pane.split, space.new, and tab.new, are resolved before the inner fake
-    // records the call, so a test mistake fails at the fake boundary without a half-applied launch.
     const foreground = isLaunchCommand(key) ? launchForegroundOf(key, commandArguments) : undefined;
 
-    // A lookup that names no address is refused before the inner fake records the call.
     if (key === getKey) {
       getAddressOf(commandArguments);
     }
