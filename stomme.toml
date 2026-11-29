@@ -592,7 +592,7 @@ imports = ["schema"]
 
 [modules.shell]
 entry = "src/shell/shell.ts"
-public = ["src/shell/shellScript.ts", "src/shell/shellStreams.ts"]
+public = ["src/shell/shellOptions.ts", "src/shell/shellScript.ts", "src/shell/shellStreams.ts"]
 imports = ["wrapperAnalysis"]
 
 [modules.skillTools]

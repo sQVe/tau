@@ -106,6 +106,7 @@ const table: { command: string; refused: boolean }[] = [
   { command: 'coproc hc get t1', refused: false },
   { command: "grep -c 'hc send t1 x' notes.txt", refused: false },
   { command: "bash script.sh 'hc send t1 x'", refused: false },
+  { command: 'bash --stdin script.sh', refused: false },
   { command: `${'echo $('.repeat(101)}true${')'.repeat(101)}`, refused: true },
   { command: 'hc send t1 x\necho "', refused: true },
   { command: "bash -c 'hc send t1 x\necho \"'", refused: true },

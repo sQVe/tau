@@ -5,6 +5,8 @@ import {
   withEnvSplitStrings,
 } from '../wrapperAnalysis/wrapperAnalysis.js';
 import { emptyOptionValues, wrapperValueOptions } from '../wrapperAnalysis/wrapperTables.js';
+import { classifyShellOption, takesShellOptionValue } from './shellOptions.js';
+import type { ShellOptionWord, ShellStdinMode } from './shellOptions.js';
 
 // The script a command runs through a shell: a shell's `-c` word, a wrapper's script option, the
 // words `watch` joins, or a script file operand the caller must read itself. An `env -S` value that
@@ -24,16 +26,13 @@ type ShellOperand =
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'file'; readonly path: string };
 
-// A `-c` flag names a script only when it is not the value of an `-o`/`-O` option earlier in the
-// same word, as `bash -oc cmd` means `-o c` and takes `cmd` as a script file. An `-s` flag makes the
-// shell read its script from standard input, so the operands after it are positional parameters, and
-// a later `+s` turns that off again. A word that sets both, as `-sc` does, names the script, because
-// bash runs the `-c` word.
-type StdinFlag = 'on' | 'off' | 'absent';
-
+// A word that turns on `c` names the script. A word that turns on `s` makes the shell read its
+// script from standard input, so the operands after it are positional parameters, and a later `+s`
+// turns that off again. A word that sets both, as `-sc` does, names the script, because bash runs
+// the `-c` word.
 interface ShellFlags {
   readonly namesScript: boolean;
-  readonly stdin: StdinFlag;
+  readonly stdin: ShellStdinMode;
 }
 
 const shellNames: ReadonlySet<string> = new Set([
@@ -51,44 +50,22 @@ const shellNames: ReadonlySet<string> = new Set([
 const scriptWrapperNames: ReadonlySet<string> = new Set(['flock', 'watch']);
 const flockScriptOptions: ReadonlySet<string> = new Set(['-c', '--command']);
 
-// A shell option word may take the next word as its value, as `-o pipefail` and `--rcfile file` do.
-const shellValueOptions: ReadonlySet<string> = new Set(['--init-file', '--rcfile']);
-
 const startsLikeOption = (word: string): boolean => word.startsWith('-') || word.startsWith('+');
 
 const isShellOptionWord = (word: string): boolean => word.length > 1 && startsLikeOption(word);
 
-export const takesShellOptionValue = (word: string): boolean =>
-  shellValueOptions.has(word) || /^[-+][a-zA-Z]*[oO]$/u.test(word);
-
-// A `-` prefixed word enables its letters; a `+` prefixed word disables them.
-const enablingOption = (word: string): boolean => word.startsWith('-');
-
-const shellFlagsOf = (word: string): ShellFlags => {
-  let namesScript = false;
-  let stdin: StdinFlag = 'absent';
-
-  const scansFlags = startsLikeOption(word) && !word.startsWith('--');
-  const letters = scansFlags ? word.slice(1) : '';
-  const enabling = enablingOption(word);
-
-  for (const letter of letters) {
-    if (letter === 'o' || letter === 'O') {
-      break;
-    }
-
-    if (letter === 'c' && enabling) {
-      namesScript = true;
-
-      break;
-    }
-
-    if (letter === 's') {
-      stdin = enabling ? 'on' : 'off';
-    }
+const shellFlagsWith = (flags: ShellFlags, option: ShellOptionWord): ShellFlags => {
+  if (option.kind === 'inlineCode') {
+    return { namesScript: true, stdin: flags.stdin };
   }
 
-  return { namesScript, stdin };
+  if (option.kind === 'stdin') {
+    const stdin = option.enabled ? 'on' : 'off';
+
+    return { namesScript: flags.namesScript, stdin };
+  }
+
+  return flags;
 };
 
 const shellOperand = (operand: string, flags: ShellFlags): ShellOperand | undefined => {
@@ -121,15 +98,8 @@ const shellOptionOperand = (words: readonly string[]): ShellOperand | undefined 
       return shellOperand(word, flags);
     }
 
-    const consumesValue = takesShellOptionValue(word);
-    const wordFlags = shellFlagsOf(word);
-
-    flags = {
-      namesScript: flags.namesScript || wordFlags.namesScript,
-      stdin: wordFlags.stdin === 'absent' ? flags.stdin : wordFlags.stdin,
-    };
-
-    index += consumesValue ? 2 : 1;
+    flags = shellFlagsWith(flags, classifyShellOption(word));
+    index += takesShellOptionValue(word) ? 2 : 1;
   }
 
   return undefined;

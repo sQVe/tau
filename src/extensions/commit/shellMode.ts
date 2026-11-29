@@ -1,4 +1,4 @@
-import { takesShellOptionValue } from '../../shell/shellScript.js';
+import { classifyShellOption, takesShellOptionValue } from '../../shell/shellOptions.js';
 import { matchingBrace } from './braceMatching.js';
 import { isUnresolvedWord, startsWithExpansion } from './unresolvedWords.js';
 
@@ -20,12 +20,6 @@ interface StdinMode {
 }
 
 export type ShellMode = InlineMode | FileMode | StdinMode;
-
-interface ShortOption {
-  letters: string;
-  // What is attached to the letters, such as `./commit.sh` in `-lc./commit.sh`.
-  tail: string;
-}
 
 type ResolvedModeStep =
   | { readonly kind: 'mode'; readonly mode: InlineMode | StdinMode }
@@ -287,52 +281,6 @@ const fileMode = (
   stdinMayBeCode,
 });
 
-// An option word, split into its letters and the tail attached to them.
-const splitOption = (word: string, marker: '-' | '+'): ShortOption | undefined => {
-  if (!word.startsWith(marker)) {
-    return undefined;
-  }
-
-  const letters = /^[A-Za-z]*/u.exec(word.slice(1))?.[0] ?? '';
-
-  return { letters, tail: word.slice(letters.length + 1) };
-};
-
-const shortOption = (word: string): ShortOption | undefined => splitOption(word, '-');
-
-// `+s` disables an option that `-s` enables.
-const plusOption = (word: string): ShortOption | undefined => splitOption(word, '+');
-
-// A letter of an enabled short option; no `o` or `O` may precede it, because that letter then
-// belongs to the option's value.
-const enabledLetterIndex = (option: ShortOption, letter: string): number => {
-  const index = option.letters.indexOf(letter);
-
-  return index !== -1 && /[oO]/u.test(option.letters.slice(0, index)) ? -1 : index;
-};
-
-// An option with `c`, such as `-c` or `-lc`, puts the code in an argument, not in a file.
-const isInlineCodeWord = (word: string): boolean => {
-  const option = shortOption(word);
-
-  return option !== undefined && enabledLetterIndex(option, 'c') !== -1;
-};
-
-// An option that makes the shell read its code from standard input; `+s` disables one instead.
-const isStdinOptionWord = (word: string): boolean => {
-  const option = shortOption(word);
-  const namesStdin = option !== undefined && enabledLetterIndex(option, 's') !== -1;
-
-  return word === '--stdin' || namesStdin;
-};
-
-// A later `+s` turns standard input mode off again.
-const isStdinDisableWord = (word: string): boolean => {
-  const option = plusOption(word);
-
-  return option !== undefined && enabledLetterIndex(option, 's') !== -1;
-};
-
 // A shell takes its code from the first operand after its options, so `-c --` and `-c -x` still
 // name the code word.
 const codeOperand = (words: string[], start: number): string | undefined => {
@@ -359,26 +307,6 @@ const codeOperand = (words: string[], start: number): string | undefined => {
   return undefined;
 };
 
-// A short-option word can carry its code after the `c`, as in `-c'git commit'`. A `c` after an
-// `o` or `O` letter belongs to that option's value, as in `-onoclobber`.
-const attachedInlineCode = (word: string): string | undefined => {
-  const option = shortOption(word);
-
-  if (option === undefined) {
-    return undefined;
-  }
-
-  const index = enabledLetterIndex(option, 'c');
-
-  if (index === -1) {
-    return undefined;
-  }
-
-  const code = option.letters.slice(index + 1) + option.tail;
-
-  return code === '' ? undefined : code;
-};
-
 const resolvedModeStep = (
   words: string[],
   index: number,
@@ -386,27 +314,17 @@ const resolvedModeStep = (
   state: ModeState,
 ): ResolvedModeStep => {
   const word = words[index] ?? '';
-  const attached = attachedInlineCode(word);
+  const option = classifyShellOption(word);
 
-  if (attached !== undefined) {
-    const nextCodes = copyCodes(codes, [attached]);
-
-    return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
-  }
-
-  if (isInlineCodeWord(word)) {
-    const code = codeOperand(words, index + 1);
+  if (option.kind === 'inlineCode') {
+    const code = option.attached ?? codeOperand(words, index + 1);
     const nextCodes = code === undefined ? codes : copyCodes(codes, [code]);
 
     return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
   }
 
-  const namesStdin = isStdinOptionWord(word);
-
-  if (namesStdin) {
-    state.namesStdin = true;
-  } else if (isStdinDisableWord(word)) {
-    state.namesStdin = false;
+  if (option.kind === 'stdin') {
+    state.namesStdin = option.enabled;
   }
 
   // After `-s`, a word that is not an option is a positional argument, so the shell still reads
@@ -417,10 +335,6 @@ const resolvedModeStep = (
 
   if (takesShellOptionValue(word)) {
     return { kind: 'skip', next: index + 2 };
-  }
-
-  if (namesStdin) {
-    return { kind: 'skip', next: index + 1 };
   }
 
   if (!isOptionWord(word)) {
@@ -517,7 +431,7 @@ const braceFollowWords = (alternatives: string[]): { codes: string[]; names: str
 
   const first = unwrapped.word;
 
-  if (isInlineCodeWord(first)) {
+  if (classifyShellOption(first).kind === 'inlineCode') {
     return { codes: rest, names: [] };
   }
 
