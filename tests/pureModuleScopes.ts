@@ -36,12 +36,14 @@ type FunctionNode = ArrowFunctionExpression | Function;
 type StatementList = BlockStatement | Program | SwitchCase;
 
 // A write to a binding, with what the flow needs to know about where it sits. `body` marks a loop
-// head, which runs only for a read inside that loop's body.
+// head, which runs only for a read inside that loop's body. `suspended` marks a write after the
+// enclosing function suspended, so a caller learns of it only when its promise settles.
 interface Write {
   at: number;
   body: { end: number; start: number } | undefined;
   list: StatementList;
   path: string | undefined;
+  suspended: boolean;
   top: boolean;
 }
 
@@ -58,6 +60,7 @@ interface Frame {
 interface FunctionEffect {
   definite: Map<Variable, string | undefined>;
   possible: Map<Variable, string[]>;
+  settled: Map<Variable, string | undefined>;
 }
 
 type Identifier = BindingIdentifier | IdentifierReference;
@@ -594,8 +597,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   const inBodyList = (frame: Frame): boolean =>
     frame.body === undefined || currentList() === frame.body;
 
-  const writeTop = (frame: Frame): boolean =>
-    !frame.suspended && conditionalDepth === 0 && inBodyList(frame);
+  const writeTop = (frame: Frame): boolean => conditionalDepth === 0 && inBodyList(frame);
 
   const applyDefinite = (variable: Variable, path: string | undefined, at: number): void => {
     const frame = currentFrame();
@@ -605,6 +607,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       body: undefined,
       list: currentList(),
       path,
+      suspended: frame.suspended,
       top: writeTop(frame),
     });
 
@@ -813,19 +816,22 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
   };
 
-  // The net effect a called function has on the bindings declared outside it.
+  // The net effect a called function has on the bindings declared outside it. A write after the
+  // function suspended reaches the caller only once its promise settles.
   const effectOfFrame = (frame: Frame, depth: number): FunctionEffect => {
-    const effect: FunctionEffect = { definite: new Map(), possible: new Map() };
+    const effect: FunctionEffect = { definite: new Map(), possible: new Map(), settled: new Map() };
 
     for (const [variable, write] of frame.definite) {
       if (!isOuter(variable, depth)) {
         continue;
       }
 
-      if (write.top) {
-        effect.definite.set(variable, write.path);
-      } else {
+      if (!write.top) {
         addGlobal(effect.possible, variable, write.path);
+      } else if (write.suspended) {
+        effect.settled.set(variable, write.path);
+      } else {
+        effect.definite.set(variable, write.path);
       }
     }
 
@@ -851,16 +857,22 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   };
 
   const recordEffect = (frame: Frame): void => {
-    // A generator call returns an iterator without running the body, so it writes nothing.
-    if (frame.node?.generator === true) {
-      return;
-    }
-
     if (frame.owner === undefined && frame.node === undefined) {
       return;
     }
 
     const effect = effectOfFrame(frame, frames.length - 1);
+
+    // A generator runs its body only when its result is iterated, which the walk does not track, so
+    // every write of its body can only add a value.
+    if (frame.node?.generator === true) {
+      for (const [variable, path] of [...effect.definite, ...effect.settled]) {
+        addGlobal(effect.possible, variable, path);
+      }
+
+      effect.definite.clear();
+      effect.settled.clear();
+    }
 
     if (frame.owner !== undefined) {
       effects.set(frame.owner, effect);
@@ -949,6 +961,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
           body,
           list: currentList(),
           path: binding.path,
+          suspended: frame.suspended,
           top: false,
         });
       }
@@ -994,9 +1007,22 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effects.get(variable);
   };
 
-  const applyEffect = (effect: FunctionEffect, definite: boolean, at: number): void => {
+  const applyEffect = (
+    effect: FunctionEffect,
+    definite: boolean,
+    settled: boolean,
+    at: number,
+  ): void => {
     for (const [target, path] of effect.definite) {
       if (definite) {
+        applyDefinite(target, path, at);
+      } else {
+        addPossible(target, path);
+      }
+    }
+
+    for (const [target, path] of effect.settled) {
+      if (settled) {
         applyDefinite(target, path, at);
       } else {
         addPossible(target, path);
@@ -1022,33 +1048,47 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return isFunctionLiteral(callee) ? effects.get(callee) : undefined;
   };
 
-  // A call statement may be awaited, and a TypeScript wrapper may surround either.
-  const calledByStatement = (node: ExpressionStatement): CallExpression | undefined => {
+  // A call statement may be awaited, and a TypeScript wrapper may surround either. An awaited call
+  // finishes the called function, so its writes after a suspension reach the caller too.
+  const calledByStatement = (
+    node: ExpressionStatement,
+  ): { awaited: boolean; call: CallExpression } | undefined => {
     let value = unwrapExpression(node.expression);
+    let awaited = false;
 
     while (value.type === 'AwaitExpression') {
       value = unwrapExpression(value.argument);
+      awaited = true;
     }
 
-    return value.type === 'CallExpression' ? value : undefined;
+    return value.type === 'CallExpression' ? { awaited, call: value } : undefined;
   };
 
   // A call runs its function's writes. Only a call statement that runs unconditionally makes them
   // definite; any other call can add a global value and clears nothing.
   const callStatement = (node: ExpressionStatement): void => {
-    const call = calledByStatement(node);
-    const effect = call === undefined ? undefined : effectOfCall(call);
+    const statement = calledByStatement(node);
 
-    if (effect !== undefined) {
-      applyEffect(effect, conditionalDepth === 0, node.start);
+    if (statement === undefined) {
+      return;
     }
+
+    const effect = effectOfCall(statement.call);
+
+    if (effect === undefined) {
+      return;
+    }
+
+    const definite = conditionalDepth === 0;
+
+    applyEffect(effect, definite, definite && statement.awaited, node.start);
   };
 
   const callExpression = (node: CallExpression): void => {
     const effect = effectOfCall(node);
 
     if (effect !== undefined) {
-      applyEffect(effect, false, node.start);
+      applyEffect(effect, false, false, node.start);
     }
   };
 

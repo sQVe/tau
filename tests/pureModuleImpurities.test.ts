@@ -901,10 +901,22 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
       'let clock = globalThis.Date;\n(function* () {\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
   },
   {
-    expected: [],
-    name: 'does not report an effect member read after a called generator literal assigns a global',
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read after a called generator literal may assign a global',
     source:
       'let clock = { now: 1 };\n(function* () {\n  clock = globalThis.Date;\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:8: Date.now'],
+    name: 'reports an effect member read after a loop iterates a generator',
+    source:
+      'let clock = { now: 1 };\nfunction* init() {\n  clock = globalThis.Date;\n}\nfor (const item of init()) {\n  item;\n}\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a spread iterates a generator',
+    source:
+      'let clock = { now: 1 };\nfunction* init() {\n  clock = globalThis.Date;\n}\n[...init()];\nexport const read = clock.now;\n',
   },
   {
     expected: ['src/pure/decide.ts:6: Date.now'],
@@ -929,6 +941,18 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     name: 'does not report an effect member read after a called async function writes before an await',
     source:
       'let clock = globalThis.Date;\nasync function reset() {\n  clock = { now: 1 };\n  await tick();\n}\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited async call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nawait reset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:7: Date.now'],
+    name: 'reports an effect member read after an unawaited async call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nreset();\nexport const read = clock.now;\n',
   },
 ];
 
