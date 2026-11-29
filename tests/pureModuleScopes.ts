@@ -29,6 +29,8 @@ interface BindingScope {
   bindings: Map<string, Binding>;
   deferred: boolean;
   functionScope: boolean;
+  // A path an assignment gave an outer binding inside this scope, which ends with the scope.
+  overrides: Map<string, string | undefined>;
 }
 
 interface WrappedExpression {
@@ -126,7 +128,10 @@ export const importedBindings = (program: Program): Set<string> =>
   );
 
 export const createBindingScopes = (): BindingScopes => {
-  const scopes: BindingScope[] = [{ bindings: new Map(), deferred: false, functionScope: true }];
+  const scopes: BindingScope[] = [
+    { bindings: new Map(), deferred: false, functionScope: true, overrides: new Map() },
+  ];
+
   let functionDepth = 0;
   let loopIterable: Expression | null = null;
 
@@ -150,6 +155,16 @@ export const createBindingScopes = (): BindingScopes => {
     return scope;
   };
 
+  const nearestDeferredScope = (): BindingScope => {
+    const scope = scopes.findLast((candidate) => candidate.deferred);
+
+    if (scope === undefined) {
+      throw new Error('an assignment has no enclosing function scope');
+    }
+
+    return scope;
+  };
+
   const declareBinding = (name: string, binding: DeclaredBinding, functionScope: boolean): void => {
     const scope = functionScope ? nearestFunctionScope() : currentScope();
 
@@ -163,7 +178,7 @@ export const createBindingScopes = (): BindingScopes => {
   // A scope that runs later, such as a function body, cannot change the value a binding holds now,
   // unlike a block that runs in place.
   const enter = (functionScope: boolean, deferred = functionScope): void => {
-    scopes.push({ bindings: new Map(), deferred, functionScope });
+    scopes.push({ bindings: new Map(), deferred, functionScope, overrides: new Map() });
 
     if (deferred) {
       functionDepth += 1;
@@ -197,15 +212,32 @@ export const createBindingScopes = (): BindingScopes => {
 
   const kindOf = (name: string): BindingKind | undefined => bindingOf(name)?.kind;
 
-  const globalPathOf = (name: string): string | undefined => bindingOf(name)?.globalPath;
+  const globalPathOf = (name: string): string | undefined => {
+    for (const scope of scopes.toReversed()) {
+      if (scope.overrides.has(name)) {
+        return scope.overrides.get(name);
+      }
+    }
 
-  // A function that runs later, or never, cannot change the value a binding holds now.
+    return bindingOf(name)?.globalPath;
+  };
+
+  // A function that runs later, or never, cannot change the value a binding holds now. Its own
+  // assignment still holds for a read inside it, so the path ends with the function.
   const setGlobalPath = (name: string, globalPath: string | undefined): void => {
     const binding = bindingOf(name);
 
-    if (binding?.depth === functionDepth) {
-      binding.globalPath = globalPath;
+    if (binding === undefined) {
+      return;
     }
+
+    if (binding.depth === functionDepth) {
+      binding.globalPath = globalPath;
+
+      return;
+    }
+
+    nearestDeferredScope().overrides.set(name, globalPath);
   };
 
   // A `for...of`/`for...in` head declares its binding from the iterable, so the kind is set just

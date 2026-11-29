@@ -484,6 +484,13 @@ it('does not report an effect member read on an alias that is reassigned', () =>
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('does not report an effect member read after an assignment in the same function', () => {
+  const source =
+    'let clock = globalThis.Date;\nexport const read = () => {\n  clock = { now: 1 };\n  return clock.now;\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report an effect member read after an uncalled assignment', () => {
   const source =
     'let clock = { now: 1 };\nconst install = () => {\n  clock = globalThis.performance;\n};\nexport const read = clock.now;\n';
