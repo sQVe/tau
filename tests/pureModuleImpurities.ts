@@ -2,9 +2,8 @@ import { posix } from 'node:path';
 
 import { parseSync, Visitor } from 'oxc-parser';
 import type {
-  ArrowFunctionExpression,
   CallExpression,
-  Function,
+  IdentifierReference,
   MemberExpression,
   ModuleDeclaration,
   NewExpression,
@@ -14,19 +13,14 @@ import type {
 import { pureLibraries } from './pureModuleRegistry.js';
 import {
   assignGlobalPath,
-  createBindingScopes,
-  declareFunctions,
-  declareVariables,
-  enterBlockScope,
-  enterFunctionScope,
+  createScopeFacts,
   globalRootName,
-  importedBindings,
   isEscapingObject,
   isFunctionValue,
   propertyKey,
   unwrapExpression,
 } from './pureModuleScopes.js';
-import type { BindingScopes } from './pureModuleScopes.js';
+import type { ScopeFacts } from './pureModuleScopes.js';
 
 const effectMembers = new Set([
   'Date.now',
@@ -112,57 +106,57 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-const globalMemberName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const root = globalRootName(bindings, node);
+// A declared binding contributes the global path its value holds, and an undeclared name is the
+// global itself.
+const globalNameOf = (facts: ScopeFacts, node: IdentifierReference): string | undefined =>
+  facts.kindOf(node) === undefined ? node.name : facts.globalPathOf(node);
+
+const globalMemberName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
+  const root = globalRootName(facts, node);
   const path = memberName(node);
 
   return root === undefined || path === undefined ? undefined : path.slice(root.length + 1);
 };
 
-const memberCallProblem = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const member = globalMemberName(bindings, node);
+const memberCallProblem = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
+  const member = globalMemberName(facts, node);
 
   return member !== undefined && effectCalls.has(member) ? `${member}()` : undefined;
 };
 
-const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
-  if (node.callee.type === 'Identifier') {
-    const callee = node.callee.name;
+const callProblem = (facts: ScopeFacts, node: CallExpression): string | undefined => {
+  const callee = unwrapExpression(node.callee);
 
-    if (bindings.kindOf(callee) === 'function') {
-      return undefined;
-    }
+  if (callee.type === 'Identifier') {
+    const name = globalNameOf(facts, callee);
 
-    return effectCalls.has(callee) ? `${callee}()` : undefined;
+    return name !== undefined && effectCalls.has(name) ? `${name}()` : undefined;
   }
 
-  return node.callee.type === 'MemberExpression'
-    ? memberCallProblem(bindings, node.callee)
-    : undefined;
+  return callee.type === 'MemberExpression' ? memberCallProblem(facts, callee) : undefined;
 };
 
-const isCurrentDate = (node: NewExpression): boolean =>
-  node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
+const isCurrentDate = (facts: ScopeFacts, node: NewExpression): boolean => {
+  const callee = unwrapExpression(node.callee);
+
+  return (
+    callee.type === 'Identifier' &&
+    globalNameOf(facts, callee) === 'Date' &&
+    node.arguments.length === 0
+  );
+};
 
 const effectName = (name: string | undefined): string | undefined =>
   name !== undefined && effectMembers.has(name) ? name : undefined;
 
-// A declared binding contributes the global path its value holds, and an undeclared name is the
-// global itself.
-const objectGlobalName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+const objectGlobalName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
   const object = unwrapExpression(node.object);
 
-  if (object.type !== 'Identifier') {
-    return undefined;
-  }
-
-  const name = object.name;
-
-  return bindings.kindOf(name) === undefined ? name : bindings.globalPathOf(name);
+  return object.type === 'Identifier' ? globalNameOf(facts, object) : undefined;
 };
 
-const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const object = objectGlobalName(bindings, node);
+const bareEffectName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
+  const object = objectGlobalName(facts, node);
   const key = propertyKey(node);
 
   if (object === undefined || key === undefined) {
@@ -172,47 +166,47 @@ const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string
   return effectName(`${object}.${key}`);
 };
 
-const globalEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
-  effectName(globalMemberName(bindings, node));
+const globalEffectName = (facts: ScopeFacts, node: MemberExpression): string | undefined =>
+  effectName(globalMemberName(facts, node));
 
-const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
-  bareEffectName(bindings, node) ?? globalEffectName(bindings, node);
+const memberEffectName = (facts: ScopeFacts, node: MemberExpression): string | undefined =>
+  bareEffectName(facts, node) ?? globalEffectName(facts, node);
 
 const effectVisitors = (
-  bindings: BindingScopes,
+  facts: ScopeFacts,
   at: (offset: number, what: string) => void,
 ): VisitorObject => ({
   AssignmentExpression: (node) => {
     // A function assigned to a property of a parameter, an imported binding, or a global escapes
     // the module, so the rule counts it as an effect.
-    const escapes = node.left.type === 'MemberExpression' && isEscapingObject(bindings, node.left);
+    const escapes = node.left.type === 'MemberExpression' && isEscapingObject(facts, node.left);
 
-    if (escapes && isFunctionValue(bindings, node.right)) {
+    if (escapes && isFunctionValue(facts, node.right)) {
       at(node.start, 'assigns a function or class to a property');
     }
 
     if (node.left.type === 'Identifier') {
       if (node.operator === '=') {
-        assignGlobalPath(bindings, node.left.name, node.right);
+        assignGlobalPath(facts, node.left, node.right);
       } else {
-        bindings.setGlobalPath(node.left.name, undefined);
+        facts.setGlobalPath(node.left, undefined);
       }
     }
   },
   CallExpression: (node) => {
-    const problem = callProblem(bindings, node);
+    const problem = callProblem(facts, node);
 
     if (problem !== undefined) {
       at(node.start, problem);
     }
   },
   NewExpression: (node) => {
-    if (isCurrentDate(node)) {
+    if (isCurrentDate(facts, node)) {
       at(node.start, 'new Date()');
     }
   },
   MemberExpression: (node) => {
-    const name = memberEffectName(bindings, node);
+    const name = memberEffectName(facts, node);
 
     if (name !== undefined) {
       at(node.start, name);
@@ -223,8 +217,8 @@ const effectVisitors = (
 // Lists each runtime import outside the registry, dynamic load, and effect in a registered module.
 export const impurities = (path: string, source: string, registry: readonly string[]): string[] => {
   const found: string[] = [];
-  const program = parseSync(path, source).program;
-  const bindings = createBindingScopes();
+  const program = parseSync(path, source, { range: true }).program;
+  const facts = createScopeFacts(program);
 
   const at = (offset: number, what: string) => {
     const lineNumber = source.slice(0, offset).split('\n').length;
@@ -232,62 +226,19 @@ export const impurities = (path: string, source: string, registry: readonly stri
     return found.push(`${path}:${lineNumber}: ${what}`);
   };
 
-  for (const name of importedBindings(program)) {
-    bindings.declare(name, 'escaping');
-  }
-
-  declareFunctions(bindings, program.body);
-
-  const enterFunction = (node: Function | ArrowFunctionExpression): void => {
-    enterFunctionScope(bindings, node);
-  };
-
   new Visitor({
-    FunctionDeclaration: enterFunction,
-    'FunctionDeclaration:exit': bindings.exit,
-    FunctionExpression: enterFunction,
-    'FunctionExpression:exit': bindings.exit,
-    TSDeclareFunction: enterFunction,
-    'TSDeclareFunction:exit': bindings.exit,
-    TSEmptyBodyFunctionExpression: enterFunction,
-    'TSEmptyBodyFunctionExpression:exit': bindings.exit,
-    ArrowFunctionExpression: enterFunction,
-    'ArrowFunctionExpression:exit': bindings.exit,
-    BlockStatement: (node) => {
-      enterBlockScope(bindings, node);
-    },
-    'BlockStatement:exit': bindings.exit,
-    VariableDeclaration: (node) => {
-      declareVariables(bindings, node);
-    },
-    ForOfStatement: (node) => {
-      bindings.enter(false);
-
-      const iterable = node.left.type === 'VariableDeclaration' ? node.right : null;
-
-      bindings.setLoopIterable(iterable);
-    },
-    'ForOfStatement:exit': bindings.exit,
-    ForInStatement: () => {
-      bindings.enter(false);
-    },
-    'ForInStatement:exit': bindings.exit,
-    SwitchStatement: (node) => {
-      // The switch body is one lexical block, so a class or function declared in a case is visible
-      // in the other cases but not after the switch.
-      bindings.enter(false);
-
-      for (const switchCase of node.cases) {
-        declareFunctions(bindings, switchCase.consequent);
-      }
-    },
-    'SwitchStatement:exit': bindings.exit,
-    StaticBlock: (node) => {
-      // A static block runs where it is written, so its assignments hold for later reads.
-      bindings.enter(true, false);
-      declareFunctions(bindings, node.body);
-    },
-    'StaticBlock:exit': bindings.exit,
+    FunctionDeclaration: facts.enterFunction,
+    'FunctionDeclaration:exit': facts.exit,
+    FunctionExpression: facts.enterFunction,
+    'FunctionExpression:exit': facts.exit,
+    TSDeclareFunction: facts.enterFunction,
+    'TSDeclareFunction:exit': facts.exit,
+    TSEmptyBodyFunctionExpression: facts.enterFunction,
+    'TSEmptyBodyFunctionExpression:exit': facts.exit,
+    ArrowFunctionExpression: facts.enterFunction,
+    'ArrowFunctionExpression:exit': facts.exit,
+    VariableDeclaration: facts.declare,
+    ForOfStatement: facts.declareLoop,
     ImportDeclaration: (node) => {
       checkImport(path, registry, node, at);
     },
@@ -298,7 +249,7 @@ export const impurities = (path: string, source: string, registry: readonly stri
       checkImport(path, registry, node, at);
     },
     ImportExpression: (node) => at(node.start, 'dynamic import'),
-    ...effectVisitors(bindings, at),
+    ...effectVisitors(facts, at),
   }).visit(program);
 
   return found;
