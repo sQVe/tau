@@ -21,15 +21,18 @@ export type ShellScript =
 // A shell runs the script named after its options. `-c` takes the first non-option operand, or the
 // word after `--`, as the script. A flag word can set `c` and take a value at once, as `-co
 // pipefail` does, so the scan remembers `c` until it reaches the script word. Without `-c` the first
-// operand is a script file the caller must read.
+// operand is a script file the caller must read. A word whose value letters the shells disagree on
+// names no script the caller can read.
 type ShellOperand =
   | { readonly kind: 'script'; readonly script: string }
-  | { readonly kind: 'file'; readonly path: string };
+  | { readonly kind: 'file'; readonly path: string }
+  | { readonly kind: 'unreadable' };
 
 // A word that turns on `c` names the script. A word that turns on `s` makes the shell read its
-// script from standard input, so the operands after it are positional parameters, and a later `+s`
-// turns that off again. A word that sets both, as `-sc` does, names the script, because bash runs
-// the `-c` word.
+// script from standard input, so the operands after it are positional parameters. `+s` leaves the
+// shells disagreeing: bash and sh still read standard input, while zsh reads the first operand as a
+// script file. A word that sets both, as `-sc` does, names the script, because bash runs the `-c`
+// word.
 interface ShellFlags {
   readonly namesScript: boolean;
   readonly stdin: ShellStdinMode;
@@ -60,9 +63,7 @@ const shellFlagsWith = (flags: ShellFlags, option: ShellOptionWord): ShellFlags 
   }
 
   if (option.kind === 'stdin') {
-    const stdin = option.enabled ? 'on' : 'off';
-
-    return { namesScript: flags.namesScript, stdin };
+    return { namesScript: flags.namesScript, stdin: option.mode };
   }
 
   return flags;
@@ -98,7 +99,13 @@ const shellOptionOperand = (words: readonly string[]): ShellOperand | undefined 
       return shellOperand(word, flags);
     }
 
-    flags = shellFlagsWith(flags, classifyShellOption(word));
+    const option = classifyShellOption(word);
+
+    if (option.kind === 'unreadable') {
+      return { kind: 'unreadable' };
+    }
+
+    flags = shellFlagsWith(flags, option);
     index += takesShellOptionValue(word) ? 2 : 1;
   }
 

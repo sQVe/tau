@@ -951,6 +951,32 @@ const sourceFileSources = (words: string[]): InterpreterSources => {
   return { kind: 'sources', files: name === undefined ? [] : [name], code: [], pathFirst: true };
 };
 
+const modeSources = (command: ShellCommand, mode: ShellMode): InterpreterSources => {
+  if (mode.kind === 'unreadable') {
+    return { kind: 'unreadable' };
+  }
+
+  if (mode.kind === 'file') {
+    if (!mode.stdinMayBeCode) {
+      return { kind: 'sources', files: mode.names, code: mode.codes };
+    }
+
+    const input = inputSources(command, { kind: 'stdin', codes: mode.codes });
+
+    if (input.kind === 'unreadable') {
+      return input;
+    }
+
+    return { kind: 'sources', files: [...mode.names, ...input.files], code: input.code };
+  }
+
+  if (mode.kind === 'inline') {
+    return { kind: 'sources', files: [], code: mode.codes };
+  }
+
+  return inputSources(command, mode);
+};
+
 // An interpreter runs a file or inline code only from the executable position, so data such as
 // `printf sh commit.sh` names no script.
 const interpreterSources = (command: ShellCommand): InterpreterSources => {
@@ -994,25 +1020,7 @@ const interpreterSources = (command: ShellCommand): InterpreterSources => {
 
   const mode = shellMode(command.arguments.slice(shell.index + 1));
 
-  if (mode.kind === 'file') {
-    if (!mode.stdinMayBeCode) {
-      return { kind: 'sources', files: mode.names, code: mode.codes };
-    }
-
-    const input = inputSources(command, { kind: 'stdin', codes: mode.codes });
-
-    if (input.kind === 'unreadable') {
-      return input;
-    }
-
-    return { kind: 'sources', files: [...mode.names, ...input.files], code: input.code };
-  }
-
-  if (mode.kind === 'inline') {
-    return { kind: 'sources', files: [], code: mode.codes };
-  }
-
-  return inputSources(command, mode);
+  return modeSources(command, mode);
 };
 
 // A bare word resolves through `PATH`, so only a word with a path separator names a local file.

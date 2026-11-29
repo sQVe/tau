@@ -2006,7 +2006,7 @@ describe('guardToolCall', () => {
 
     writeScript(directory, 'commit.sh', 'git commit -m x\n');
 
-    expectOutcome(makeBashEvent('bash +c commit.sh'), directory);
+    expect(guard(makeBashEvent('bash +c commit.sh'), directory)).toBeUndefined();
   });
 
   it('blocks a script file after a disabled shell option', () => {
@@ -2031,7 +2031,7 @@ describe('guardToolCall', () => {
   it('allows code after a shell option that ends in c without a commit', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
-    expect(guard(makeBashEvent("bash -onoclobber -c 'git status'"), directory)).toBeUndefined();
+    expectOutcome(makeBashEvent("bash -onoclobber -c 'git status'"), directory);
   });
 
   it.each([

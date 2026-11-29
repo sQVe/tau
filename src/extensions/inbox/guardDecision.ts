@@ -60,6 +60,11 @@ export const typesIntoTerminal = (source: string): boolean => {
 
     const shellScript = shellScriptOf(command.arguments);
 
+    // A shell option word the shells read differently may run any code, so it fails closed.
+    if (shellScript.kind === 'unreadable') {
+      return true;
+    }
+
     return shellScript.kind === 'script' && typesIntoTerminal(shellScript.script);
   });
 };

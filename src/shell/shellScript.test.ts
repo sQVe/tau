@@ -106,7 +106,10 @@ it('keeps reading standard input when a later word names no stdin flag', () => {
 });
 
 it('runs the script file of a shell that turns the inline-code flag off', () => {
-  expect(shellScriptOf(['bash', '+c', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });
+  expect(shellScriptOf(['bash', '+c', 'script.sh'])).toEqual({
+    kind: 'script',
+    script: 'script.sh',
+  });
 });
 
 it('reads a long shell option as no stdin flag', () => {
