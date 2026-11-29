@@ -3,7 +3,7 @@ import { chmod, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import { noUiContext } from '../../../tests/toolContext.js';
@@ -19,6 +19,9 @@ import {
   readGitBlob,
 } from './fixtures/commitTool.js';
 import { createCommitTool } from './tool.js';
+
+// Sampled commit cases start up to 60 Git processes; the fake-runner cases start none.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const createPrefetchRepository = async () => {
   const repositoryDirectory = await createTemporaryRepository();
