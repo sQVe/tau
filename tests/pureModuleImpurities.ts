@@ -12,8 +12,8 @@ import type {
 
 import { pureLibraries } from './pureModuleRegistry.js';
 import {
-  assignGlobalPath,
   createScopeFacts,
+  flowVisitors,
   globalRootName,
   isEscapingObject,
   isFunctionValue,
@@ -106,10 +106,10 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-// A declared binding contributes the global path its value holds, and an undeclared name is the
-// global itself.
-const globalNameOf = (facts: ScopeFacts, node: IdentifierReference): string | undefined =>
-  facts.kindOf(node) === undefined ? node.name : facts.globalPathOf(node);
+// A declared binding contributes every global path its value may hold, and an undeclared name is
+// the global itself.
+const globalNamesOf = (facts: ScopeFacts, node: IdentifierReference): string[] =>
+  facts.kindOf(node) === undefined ? [node.name] : facts.globalPathsOf(node);
 
 const globalMemberName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
   const root = globalRootName(facts, node);
@@ -128,9 +128,9 @@ const callProblem = (facts: ScopeFacts, node: CallExpression): string | undefine
   const callee = unwrapExpression(node.callee);
 
   if (callee.type === 'Identifier') {
-    const name = globalNameOf(facts, callee);
+    const name = globalNamesOf(facts, callee).find((candidate) => effectCalls.has(candidate));
 
-    return name !== undefined && effectCalls.has(name) ? `${name}()` : undefined;
+    return name === undefined ? undefined : `${name}()`;
   }
 
   return callee.type === 'MemberExpression' ? memberCallProblem(facts, callee) : undefined;
@@ -141,7 +141,7 @@ const isCurrentDate = (facts: ScopeFacts, node: NewExpression): boolean => {
 
   return (
     callee.type === 'Identifier' &&
-    globalNameOf(facts, callee) === 'Date' &&
+    globalNamesOf(facts, callee).includes('Date') &&
     node.arguments.length === 0
   );
 };
@@ -149,28 +149,39 @@ const isCurrentDate = (facts: ScopeFacts, node: NewExpression): boolean => {
 const effectName = (name: string | undefined): string | undefined =>
   name !== undefined && effectMembers.has(name) ? name : undefined;
 
-const objectGlobalName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
+const objectGlobalNames = (facts: ScopeFacts, node: MemberExpression): string[] => {
   const object = unwrapExpression(node.object);
 
-  return object.type === 'Identifier' ? globalNameOf(facts, object) : undefined;
+  return object.type === 'Identifier' ? globalNamesOf(facts, object) : [];
 };
 
-const bareEffectName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
-  const object = objectGlobalName(facts, node);
+const bareEffectNames = (facts: ScopeFacts, node: MemberExpression): string[] => {
   const key = propertyKey(node);
 
-  if (object === undefined || key === undefined) {
-    return undefined;
+  if (key === undefined) {
+    return [];
   }
 
-  return effectName(`${object}.${key}`);
+  return objectGlobalNames(facts, node).flatMap((object) => {
+    const name = effectName(`${object}.${key}`);
+
+    return name === undefined ? [] : [name];
+  });
 };
 
 const globalEffectName = (facts: ScopeFacts, node: MemberExpression): string | undefined =>
   effectName(globalMemberName(facts, node));
 
-const memberEffectName = (facts: ScopeFacts, node: MemberExpression): string | undefined =>
-  bareEffectName(facts, node) ?? globalEffectName(facts, node);
+const memberEffectNames = (facts: ScopeFacts, node: MemberExpression): string[] => {
+  const names = new Set(bareEffectNames(facts, node));
+  const global = globalEffectName(facts, node);
+
+  if (global !== undefined) {
+    names.add(global);
+  }
+
+  return [...names];
+};
 
 const effectVisitors = (
   facts: ScopeFacts,
@@ -185,13 +196,13 @@ const effectVisitors = (
       at(node.start, 'assigns a function or class to a property');
     }
 
-    if (node.left.type === 'Identifier') {
-      if (node.operator === '=') {
-        assignGlobalPath(facts, node.left, node.right);
-      } else {
-        facts.setGlobalPath(node.left, undefined);
-      }
+    if (node.left.type === 'MemberExpression') {
+      return;
     }
+
+    const assigned = node.operator === '=' ? facts.pathOfValue(node.right) : undefined;
+
+    facts.assignPattern(node.left, assigned);
   },
   CallExpression: (node) => {
     const problem = callProblem(facts, node);
@@ -206,9 +217,7 @@ const effectVisitors = (
     }
   },
   MemberExpression: (node) => {
-    const name = memberEffectName(facts, node);
-
-    if (name !== undefined) {
+    for (const name of memberEffectNames(facts, node)) {
       at(node.start, name);
     }
   },
@@ -227,18 +236,7 @@ export const impurities = (path: string, source: string, registry: readonly stri
   };
 
   new Visitor({
-    FunctionDeclaration: facts.enterFunction,
-    'FunctionDeclaration:exit': facts.exit,
-    FunctionExpression: facts.enterFunction,
-    'FunctionExpression:exit': facts.exit,
-    TSDeclareFunction: facts.enterFunction,
-    'TSDeclareFunction:exit': facts.exit,
-    TSEmptyBodyFunctionExpression: facts.enterFunction,
-    'TSEmptyBodyFunctionExpression:exit': facts.exit,
-    ArrowFunctionExpression: facts.enterFunction,
-    'ArrowFunctionExpression:exit': facts.exit,
-    VariableDeclaration: facts.declare,
-    ForOfStatement: facts.declareLoop,
+    ...flowVisitors(facts),
     ImportDeclaration: (node) => {
       checkImport(path, registry, node, at);
     },
