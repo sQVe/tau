@@ -1010,10 +1010,9 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effects.get(variable);
   };
 
-  // A call that is not a call statement clears nothing, so every value its function may write only
-  // adds a possible global.
-  // A call runs its function's writes. Only a call that runs unconditionally makes them definite,
-  // and only an awaited call completes a write that ran after the function suspended.
+  // A call runs its function's writes. A call that runs unconditionally makes them definite, and
+  // only an awaited call statement completes a write that ran after the callee suspended. Those
+  // writes reach the caller after it suspended at its own await.
   const applyCallEffect = (
     effect: FunctionEffect,
     definite: boolean,
@@ -1031,7 +1030,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     for (const [target, path] of effect.settled) {
       if (settled) {
-        applyDefinite(target, path, at, suspended);
+        applyDefinite(target, path, at, true);
       } else {
         addPossible(target, path);
       }
@@ -1076,8 +1075,6 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   // statement's own await has not suspended the frame yet.
   const callSuspension = new Map<CallExpression, boolean>();
 
-  // A call runs its function's writes. Only a call statement that runs unconditionally makes them
-  // definite; any other call can add a global value and clears nothing.
   const callStatement = (node: ExpressionStatement): void => {
     const statement = calledByStatement(node);
 
@@ -1092,11 +1089,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
 
     const definite = conditionalDepth === 0;
-    const suspended = callSuspension.get(statement.call);
-
-    if (suspended === undefined) {
-      throw new Error("the call statement would lose its call's suspension");
-    }
+    const suspended = callSuspension.get(statement.call) ?? currentFrame().suspended;
 
     applyCallEffect(effect, definite, definite && statement.awaited, suspended, node.start);
   };

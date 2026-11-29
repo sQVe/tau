@@ -984,6 +984,18 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = { now: 1 };\nconst init = () => {\n  clock = globalThis.Date;\n};\nconst value = init();\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:10: Date.now'],
+    name: 'reports an effect member read after an unawaited call of an awaited call clears',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nasync function outer() {\n  await reset();\n}\nouter();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited call of an awaited call clears',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nasync function outer() {\n  await reset();\n}\nawait outer();\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {
