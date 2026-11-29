@@ -670,3 +670,50 @@ it('does not let a binding leak out of a sibling function', () => {
   expect(impurities('src/pure/decide.ts', siblingFunctionSource(), testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', siblingBindingSource(), testRegistry)).toEqual([]);
 });
+
+const wrappedEffectFindings = [
+  'src/pure/decide.ts:1: fetch()',
+  'src/pure/decide.ts:2: Date.now',
+  'src/pure/decide.ts:3: Math.random',
+  'src/pure/decide.ts:4: crypto.randomUUID',
+  'src/pure/decide.ts:5: performance.now',
+  'src/pure/decide.ts:6: process.env',
+];
+
+const wrapperForms: [string, (expression: string) => string][] = [
+  ['an as wrapper', (expression) => `(${expression} as unknown as Api)`],
+  ['a satisfies wrapper', (expression) => `(${expression} satisfies Api)`],
+  ['an angle-bracket wrapper', (expression) => `(<Api>${expression})`],
+  ['a non-null wrapper', (expression) => `(${expression}!)`],
+  ['a parenthesized wrapper', (expression) => `(${expression})`],
+  ['a stack of wrappers', (expression) => `((((${expression} satisfies Api) as unknown) as Api)!)`],
+];
+
+const wrappedEffectSource = (wrap: (expression: string) => string): string =>
+  [
+    `export const load = () => ${wrap('globalThis')}.fetch('x');`,
+    `export const now = () => ${wrap('Date')}.now();`,
+    `export const random = () => ${wrap('Math')}.random();`,
+    `export const id = () => ${wrap('crypto')}.randomUUID();`,
+    `export const clock = () => ${wrap('performance')}.now();`,
+    `export const env = ${wrap('process')}.env;`,
+  ].join('\n');
+
+it.each(wrapperForms)('reports a global effect read behind %s', (_, wrap) => {
+  expect(impurities('src/pure/decide.ts', wrappedEffectSource(wrap), testRegistry)).toEqual(
+    wrappedEffectFindings,
+  );
+});
+
+it('does not report a global effect read behind a wrapper on a local object', () => {
+  const source = [
+    'const performance = { now: () => 1 };',
+    "const crypto = { randomUUID: () => 'x' };",
+    'const Date = { now: 1 };',
+    'export const clock = () => (performance as unknown as Clock).now();',
+    'export const id = () => (crypto as unknown as Crypto).randomUUID();',
+    'export const tick = () => (Date as unknown as Clock).now;',
+  ].join('\n');
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
