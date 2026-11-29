@@ -101,7 +101,7 @@ export const guardedTemporaryFolder = async (
 
   if (canonicalRoot !== expectedRoot) {
     throw new Error(
-      `Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. ${action} of ${join(expectedRoot, name)} refused. Inspect the redirected root before you delete anything by hand.`,
+      `Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. ${action} of ${join(expectedRoot, name)} refused. Inspect the redirected root before you change anything there by hand.`,
     );
   }
 

@@ -1050,14 +1050,14 @@ it('reports each sweep removal error', async () => {
 
   await createWorkerScan(hc, steps.delivery, steps.deadline, agentDirectory).scan(steps.context);
 
-  const expectedRoot = join(realpathSync(agentDirectory), 'tmp', 'ws');
+  const expectedRoot = scratchRootFor(realpathSync(agentDirectory));
   const canonicalRoot = realpathSync(elsewhere);
 
   expect(existsSync(target)).toBe(true);
 
   expect(steps.notifications).toEqual([
     [
-      `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, 'assignment-a')} refused. Inspect the redirected root before you delete anything by hand.`,
+      `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, 'assignment-a')} refused. Inspect the redirected root before you change anything there by hand.`,
       'error',
     ],
   ]);

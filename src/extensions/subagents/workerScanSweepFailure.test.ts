@@ -82,10 +82,10 @@ const redirectedRoot = (scratchRoot: string, names: readonly string[]): string =
 };
 
 const redirectedNotice = (agentDirectory: string, elsewhere: string, name: string): string => {
-  const expectedRoot = join(realpathSync(agentDirectory), 'tmp', 'ws');
+  const expectedRoot = scratchRootFor(realpathSync(agentDirectory));
   const canonicalRoot = realpathSync(elsewhere);
 
-  return `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, name)} refused. Inspect the redirected root before you delete anything by hand.`;
+  return `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, name)} refused. Inspect the redirected root before you change anything there by hand.`;
 };
 
 it('notifies a failed removal once across scans', async () => {

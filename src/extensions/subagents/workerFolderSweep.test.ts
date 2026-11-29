@@ -484,7 +484,7 @@ it('reports a removal error and keeps the redirected folder', async () => {
 
   const result = await sweepAt(hc, agentDirectory, bornAt(target) + 2 * minute, []);
 
-  const expectedRoot = join(realpathSync(agentDirectory), 'tmp', 'ws');
+  const expectedRoot = scratchRootFor(realpathSync(agentDirectory));
   const canonicalRoot = realpathSync(elsewhere);
 
   expect(existsSync(target)).toBe(true);
@@ -494,7 +494,7 @@ it('reports a removal error and keeps the redirected folder', async () => {
   expect(result.failedRemovals).toEqual([
     {
       folder: join(scratchRoot, 'assignment-a'),
-      message: `Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, 'assignment-a')} refused. Inspect the redirected root before you delete anything by hand.`,
+      message: `Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, 'assignment-a')} refused. Inspect the redirected root before you change anything there by hand.`,
     },
   ]);
 });
