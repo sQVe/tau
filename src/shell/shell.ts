@@ -35,7 +35,8 @@ export interface ShellCommand {
   arguments: string[];
   // The redirections that feed the command, in source order.
   inputs: ShellInput[];
-  // The heredoc bodies the command owns, in source order. Only an expanding body has a scope.
+  // The heredoc bodies the command owns, in source order. Only an expanding body has a scope. A
+  // `<<-` body holds its source lines without the leading tabs bash removes.
   heredocs: ShellHeredoc[];
   // The parenthesis nesting depth of the command inside its scope, so a subshell keeps its own
   // directory.
