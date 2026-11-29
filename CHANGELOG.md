@@ -1,5 +1,22 @@
 # tau
 
+## 1.6.14
+
+### Patch Changes
+
+- [#900](https://github.com/sQVe/tau/pull/900)
+  [`d060851`](https://github.com/sQVe/tau/commit/d0608518831a0413747e107081cd8a70ea9ffb54) Thanks
+  [@sQVe](https://github.com/sQVe)! - Block a `setsid` fork spelled as a long-option prefix, such as
+  `setsid --fo cmd 2>/dev/null`. getopt_long reads any unique prefix of `--fork` as the fork option,
+  so the bash guard now treats those spellings as detached output too.
+
+- [#897](https://github.com/sQVe/tau/pull/897)
+  [`ccd7da9`](https://github.com/sQVe/tau/commit/ccd7da94df016d0c446f6d19ba84530ec35bc107) Thanks
+  [@sQVe](https://github.com/sQVe)! - Allow a `setsid -f` call that also waits for its child, such
+  as `setsid -f -w cmd 2>/dev/null`. setsid then returns the child's exit status, so the bash guard
+  no longer blocks it as detached output. A `setsid -f` call without a wait flag, or one run with
+  `&`, is still blocked.
+
 ## 1.6.13
 
 ### Patch Changes
