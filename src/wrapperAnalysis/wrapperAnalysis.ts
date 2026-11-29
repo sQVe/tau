@@ -434,7 +434,10 @@ export const withEnvSplitStrings = (words: readonly string[]): ExpandedWords => 
 
 // `setsid -f` forks and exits at once, so the command it starts is detached even without a `&`.
 // A wait flag makes setsid wait for that command and return its exit status instead.
-const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
+// getopt_long accepts any unique prefix of `--fork`. setsid rejects a word that is not a prefix or
+// that carries a value, so such a word never makes it fork.
+const setsidForkLongOption = /^--f(?:o|or|ork)?$/u;
+const setsidForkShortOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
 
 // getopt_long accepts any unique prefix of `--wait`. setsid rejects a short cluster with a letter
 // outside its run flags, so such a cluster never makes it wait.
@@ -442,7 +445,7 @@ const setsidWaitLongOption = /^--w(?:a|ai|ait)?$/u;
 const setsidWaitShortOption = /^-[cfw]*w[cfw]*$/u;
 
 const isSetsidForkOption = (option: string): boolean =>
-  option === '--fork' || setsidForkOption.test(option);
+  setsidForkLongOption.test(option) || setsidForkShortOption.test(option);
 
 const isSetsidWaitOption = (option: string): boolean =>
   setsidWaitLongOption.test(option) || setsidWaitShortOption.test(option);

@@ -224,6 +224,31 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: false,
   },
   {
+    name: 'a setsid one-letter fork prefix that discards stderr',
+    command: 'setsid --f false 2>/dev/null',
+    blocked: true,
+  },
+  {
+    name: 'a setsid two-letter fork prefix that discards stderr',
+    command: 'setsid --fo false 2>/dev/null',
+    blocked: true,
+  },
+  {
+    name: 'a setsid three-letter fork prefix that discards stderr',
+    command: 'setsid --for false 2>/dev/null',
+    blocked: true,
+  },
+  {
+    name: 'a setsid two-letter fork prefix before a long wait that discards stderr',
+    command: 'setsid --fo --wait false 2>/dev/null',
+    blocked: false,
+  },
+  {
+    name: 'a setsid three-letter fork prefix before a two-letter wait prefix that discards stderr',
+    command: 'setsid --for --wa false 2>/dev/null',
+    blocked: false,
+  },
+  {
     name: 'a setsid fork of a failing command that discards stderr',
     command: 'setsid -f false 2>/dev/null',
     blocked: true,
