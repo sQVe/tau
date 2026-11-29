@@ -39,7 +39,6 @@ it('loads Tau through Pi with commit features, question and bundled web tools, a
   const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 
   const agentDirectory = join(workingDirectory, 'agent');
-  isolateWebAccessConfig(agentDirectory, onTestFinished);
 
   onTestFinished(() => {
     vi.unstubAllEnvs();
@@ -250,8 +249,6 @@ it('refuses to run hc with an empty HC_SESSION from the package integration path
 }) => {
   const workingDirectory = temporaryDirectory(onTestFinished, 'tau-package-refusal-');
   const agentDirectory = join(workingDirectory, 'agent');
-
-  isolateWebAccessConfig(agentDirectory, onTestFinished);
 
   onTestFinished(() => {
     vi.unstubAllEnvs();

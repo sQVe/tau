@@ -14,7 +14,6 @@ import { expect } from 'vitest';
 import type { ObservationResult } from '../src/extensions/tdd/types.js';
 import tauRegistration from '../src/tau/tau.js';
 import { initializeRepository } from './gitRepository.js';
-import { isolateWebAccessConfig } from './isolateWebAccessConfig.js';
 import { createBoundSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
@@ -65,7 +64,6 @@ export const createHarness = async (
   const cwd = reused ?? (await createWorktree(cleanup));
   const agentDirectory = join(cwd, 'agent');
 
-  isolateWebAccessConfig(agentDirectory, cleanup);
   counter += 1;
 
   const faux = fauxProvider({ provider: `tau-tdd-${counter}` });

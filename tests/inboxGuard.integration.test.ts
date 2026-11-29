@@ -11,7 +11,6 @@ import { workerArguments } from '../src/extensions/subagents/workerCommand.js';
 import { skillTools } from '../src/skillTools.js';
 import tauRegistration from '../src/tau/tau.js';
 import { installHcCommand } from './hcCommandHarness.js';
-import { isolateWebAccessConfig } from './isolateWebAccessConfig.js';
 import { createBoundSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
@@ -67,8 +66,6 @@ const resolvedExtensions = async (sources: string[]): Promise<string[]> => {
 const bashResult = async (command: string) => {
   const directory = temporaryDirectory(onTestFinished, 'tau-inbox-guard-');
   const { bin, log, replies } = installHcCommand(directory);
-
-  isolateWebAccessConfig(directory, onTestFinished);
 
   onTestFinished(() => {
     vi.unstubAllEnvs();

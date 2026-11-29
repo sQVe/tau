@@ -12,7 +12,6 @@ import { sessionLockPath } from '../src/sessionLock/sessionLock.js';
 import tauRegistration from '../src/tau/tau.js';
 import { exitedPid } from './exitedPid.js';
 import { startHcSession } from './hcSessionHarness.js';
-import { isolateWebAccessConfig } from './isolateWebAccessConfig.js';
 import { writeLockOwnerRecord } from './lockOwnerRecord.js';
 import { createPiSession, shutdownSession } from './piSession.js';
 import { seedSavedSession } from './savedSession.js';
@@ -60,7 +59,6 @@ const startTauOnSessionFile = async (prepare: (lockPath: string) => Promise<void
 
   mkdirSync(agentDirectory, { recursive: true });
   const sessionFile = seedSavedSession(hc.root);
-  isolateWebAccessConfig(agentDirectory, onTestFinished);
 
   await prepare(await sessionLockPath(agentDirectory, sessionFile));
 

@@ -6,7 +6,6 @@ import { beforeAll, expect, it } from 'vitest';
 import type { TestContext } from 'vitest';
 
 import { bundledProfileDirectory, parseProfile } from '../src/extensions/subagents/profiles.js';
-import { isolateWebAccessConfig } from './isolateWebAccessConfig.js';
 import { createBoundSession } from './piSession.js';
 import { suiteCleanup, temporaryDirectory } from './temporaryDirectoryHarness.js';
 import { createWebAccessExtension } from './webAccessExtensionHarness.js';
@@ -23,7 +22,6 @@ beforeAll(() => {
   configDirectory = join(fixtureDirectory, 'config');
 
   mkdirSync(configDirectory, { recursive: true });
-  isolateWebAccessConfig(configDirectory, registerSuiteCleanup);
 
   // Without the setting, pi-web-access activates the web tools eagerly for a model that cannot add
   // tools mid-conversation, which skips the web_enable flow these tests cover.
