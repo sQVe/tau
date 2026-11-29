@@ -319,6 +319,24 @@ it('reports a $ref under a definition whose name is an annotation keyword', () =
   expect(referencePaths(schema, 'tool')).toEqual(['tool/$defs', 'tool/$defs/title/$ref']);
 });
 
+it('reports a $ref under a pattern property whose name is an annotation keyword', () => {
+  const schema = { patternProperties: { default: { $ref: '#/$defs/x' } } };
+
+  expect(referencePaths(schema, 'tool')).toEqual(['tool/patternProperties/default/$ref']);
+});
+
+it('reports a $ref under a dependency whose name is an annotation keyword', () => {
+  const schema = { dependencies: { default: { $ref: '#/$defs/x' } } };
+
+  expect(referencePaths(schema, 'tool')).toEqual(['tool/dependencies/default/$ref']);
+});
+
+it('reports a $ref under a dependent schema whose name is an annotation keyword', () => {
+  const schema = { dependentSchemas: { title: { $ref: '#/$defs/x' } } };
+
+  expect(referencePaths(schema, 'tool')).toEqual(['tool/dependentSchemas/title/$ref']);
+});
+
 it('does not treat a keyword-named property as a reference', () => {
   const schema = { properties: { $ref: { type: 'string' } } };
 
