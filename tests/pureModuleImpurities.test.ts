@@ -318,6 +318,40 @@ it('does not report an effect member read on a local that shadows a global objec
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('reports an effect member read on the real global', () => {
+  const source =
+    'export const read = [Date.now, Math.random, crypto.randomUUID, performance.now, process.env];\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:1: Date.now',
+    'src/pure/decide.ts:1: Math.random',
+    'src/pure/decide.ts:1: crypto.randomUUID',
+    'src/pure/decide.ts:1: performance.now',
+    'src/pure/decide.ts:1: process.env',
+  ]);
+});
+
+it('does not report an effect member read on a name a const in the module shadows', () => {
+  const source =
+    'const Date = { now: 1 };\nconst Math = { random: 1 };\nconst crypto = { randomUUID: 1 };\nconst performance = { now: 1 };\nconst process = { env: {} };\nexport const read = [Date.now, Math.random, crypto.randomUUID, performance.now, process.env];\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('does not report an effect member read on a name a parameter shadows', () => {
+  const source =
+    'export const read = (Date, Math, crypto, performance, process) => [Date.now, Math.random, crypto.randomUUID, performance.now, process.env];\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('does not report an effect member read on a name an import shadows', () => {
+  const source =
+    "import { Date, Math, crypto, performance, process } from './rules.js';\nexport const read = [Date.now, Math.random, crypto.randomUUID, performance.now, process.env];\n";
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report a member call on a local object', () => {
   const objectSource = 'const handlers = { fetch: () => 1 };\nhandlers.fetch("x");\n';
   const parameterSource = 'export const go = (handlers) => handlers.fetch("x");\n';

@@ -22,6 +22,7 @@ import {
   importedBindings,
   isEscapingObject,
   isFunctionValue,
+  isShadowedName,
 } from './pureModuleScopes.js';
 import type { BindingScopes } from './pureModuleScopes.js';
 
@@ -155,17 +156,23 @@ const callProblem = (bindings: BindingScopes, node: CallExpression): string | un
 const isCurrentDate = (node: NewExpression): boolean =>
   node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
 
-const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+// The read path matches a dotted path from an identifier root, so the root must name the global
+// rather than a binding the module declares.
+const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
   const name = memberName(node);
+  const shadowed = node.object.type === 'Identifier' && isShadowedName(bindings, node.object.name);
 
-  if (name !== undefined && effectMembers.has(name)) {
-    return name;
-  }
+  return name !== undefined && !shadowed && effectMembers.has(name) ? name : undefined;
+};
 
+const globalEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
   const member = globalMemberName(bindings, node);
 
   return member !== undefined && effectMembers.has(member) ? member : undefined;
 };
+
+const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
+  bareEffectName(bindings, node) ?? globalEffectName(bindings, node);
 
 const effectVisitors = (
   bindings: BindingScopes,

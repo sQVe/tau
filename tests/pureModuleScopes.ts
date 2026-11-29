@@ -232,8 +232,12 @@ const rootName = (node: Expression): string | undefined => {
   return value.type === 'MemberExpression' ? rootName(value.object) : undefined;
 };
 
+// A module that declares a name of its own shadows the global of the same name.
+export const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
+  bindings.kindOf(name) !== undefined;
+
 const isGlobalObjectRoot = (bindings: BindingScopes, name: string | undefined): name is string =>
-  name !== undefined && bindings.kindOf(name) === undefined && globalObjects.has(name);
+  name !== undefined && !isShadowedName(bindings, name) && globalObjects.has(name);
 
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {
   const name = rootName(node);
