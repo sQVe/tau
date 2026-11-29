@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -1050,10 +1050,16 @@ it('reports each sweep removal error', async () => {
 
   await createWorkerScan(hc, steps.delivery, steps.deadline, agentDirectory).scan(steps.context);
 
+  const expectedRoot = scratchRootFor(realpathSync(agentDirectory));
+  const canonicalRoot = realpathSync(elsewhere);
+
   expect(existsSync(target)).toBe(true);
 
   expect(steps.notifications).toEqual([
-    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
+    [
+      `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, 'assignment-a')} refused. Inspect the redirected root before you change anything there by hand.`,
+      'error',
+    ],
   ]);
 });
 
