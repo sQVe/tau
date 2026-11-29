@@ -1,5 +1,31 @@
 # tau
 
+## 1.6.11
+
+### Patch Changes
+
+- [#885](https://github.com/sQVe/tau/pull/885)
+  [`d8a2e86`](https://github.com/sQVe/tau/commit/d8a2e8669e55dff617a4ae8a34ac4aa8a0f7b893) Thanks
+  [@sQVe](https://github.com/sQVe)! - Remove the unread `reply` field from the architect open launch
+  result, and share one helper for the launch error and one for the launch model in its tests. No
+  behavior changes.
+
+- [#884](https://github.com/sQVe/tau/pull/884)
+  [`cdde764`](https://github.com/sQVe/tau/commit/cdde764838bdf6c64f92b7417ae1e5d349254709) Thanks
+  [@sQVe](https://github.com/sQVe)! - Record a `<<-` heredoc body without the leading tabs bash
+  removes from every line. A plain `<<` heredoc body keeps its tabs.
+
+- [#887](https://github.com/sQVe/tau/pull/887)
+  [`f99e98f`](https://github.com/sQVe/tau/commit/f99e98fb9351beb172b9ef9526d46cfa9aa6bdf1) Thanks
+  [@sQVe](https://github.com/sQVe)! - Name the kept folder and the link target in the worker folder
+  sweep notice for a symlinked temporary root.
+
+- [#888](https://github.com/sQVe/tau/pull/888)
+  [`092270f`](https://github.com/sQVe/tau/commit/092270f9c2314bf26547e636eb943e991653df7e) Thanks
+  [@sQVe](https://github.com/sQVe)! - Build a file mode in one place: the shell mode step now
+  carries only the names its caller uses, and `fileMode` stays the only constructor of a file mode's
+  codes and standard input flag.
+
 ## 1.6.10
 
 ### Patch Changes
