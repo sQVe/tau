@@ -20,15 +20,15 @@ export const readHeredocBody = (
     const lineEnd = source.indexOf('\n', cursor);
     const end = lineEnd === -1 ? source.length : lineEnd;
     const line = source.slice(cursor, end);
-    const comparedLine = stripsTabs ? line.replace(/^\t+/, '') : line;
+    const bodyLine = stripsTabs ? line.replace(/^\t+/, '') : line;
 
     cursor = end + 1;
 
-    if (comparedLine === delimiter) {
+    if (bodyLine === delimiter) {
       break;
     }
 
-    body += `${line}\n`;
+    body += `${bodyLine}\n`;
   }
 
   return { body, end: cursor };

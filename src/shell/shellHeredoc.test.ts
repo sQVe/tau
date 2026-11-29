@@ -72,12 +72,28 @@ describe('parseShellCommands', () => {
   });
 
   it('strips leading tabs from the delimiter line only for <<-', () => {
-    expect(parseShellCommands('cat <<-EOF\n\tbody\n\tEOF\nnext')?.[0]?.heredocs).toEqual([
-      { body: '\tbody\n', scope: '0' },
-    ]);
+    const stripped = parseShellCommands('cat <<-EOF\n\tbody\n\tEOF\nnext');
+
+    expect(stripped?.map(({ words }) => words)).toEqual([['cat'], ['next']]);
 
     expect(parseShellCommands('cat <<EOF\n\tEOF\nEOF\nnext')?.[0]?.heredocs).toEqual([
       { body: '\tEOF\n', scope: '0' },
+    ]);
+  });
+
+  it('strips every leading tab from a <<- heredoc body and its delimiter line', () => {
+    expect(parseShellCommands('cat <<-EOF\n\tbody\n\tEOF\nnext')?.[0]?.heredocs).toEqual([
+      { body: 'body\n', scope: '0' },
+    ]);
+
+    expect(
+      parseShellCommands('cat <<-EOF\n\t\tfirst\n\n\tsecond\tkept\n\tEOF\n')?.[0]?.heredocs,
+    ).toEqual([{ body: 'first\n\nsecond\tkept\n', scope: '0' }]);
+  });
+
+  it('strips every leading tab from a <<- heredoc body with a quoted delimiter', () => {
+    expect(parseShellCommands("cat <<-'EOF'\n\tbody\n\tEOF\nnext")?.[0]?.heredocs).toEqual([
+      { body: 'body\n', scope: undefined },
     ]);
   });
 
@@ -210,11 +226,25 @@ describe('readHeredocBody', () => {
       { body: 'body\n', end: 9 },
     ],
     [
-      'a tab-stripped delimiter line',
+      'a tab-stripped body and delimiter line',
       '\tbody\n\tEOF\n',
       0,
       { delimiter: 'EOF', stripsTabs: true },
-      { body: '\tbody\n', end: 11 },
+      { body: 'body\n', end: 11 },
+    ],
+    [
+      'every leading tab of each body line stripped',
+      '\t\ta\n\tb\t\n\tEOF\n',
+      0,
+      { delimiter: 'EOF', stripsTabs: true },
+      { body: 'a\nb\t\n', end: 13 },
+    ],
+    [
+      'a body line of tabs only left empty',
+      '\t\nEOF\n',
+      0,
+      { delimiter: 'EOF', stripsTabs: true },
+      { body: '\n', end: 6 },
     ],
     [
       'a tab that only strips when the operator asks',
