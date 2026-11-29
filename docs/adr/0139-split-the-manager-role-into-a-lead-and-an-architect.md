@@ -103,8 +103,9 @@ needed, sends the answer to the lead's inbox, and ends.
 The architect is a Pi session resumed by its saved session file. It can ask the user directly and
 keeps its earlier design context and approvals. The checkout records the session file. A lock file
 stops two sessions from writing one session file. `open` reports the live visible architect instead
-of refusing, and says the request was not delivered. A question in the inbox of a live architect in
-this checkout needs no second writer.
+of refusing and says the request was not delivered. The lead sends it with `handover` `send` after
+`hc wait` shows the architect ended its turn. A question in the inbox of a live architect in this
+checkout needs no second writer.
 
 A check of the lock is not a reservation, so the caller that starts the architect takes the lock
 first. `open` and the hidden route of `ask` take a claim on the lock before they start Pi, and pass
