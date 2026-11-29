@@ -1,5 +1,33 @@
 # tau
 
+## 1.6.8
+
+### Patch Changes
+
+- [#870](https://github.com/sQVe/tau/pull/870)
+  [`b2b16e6`](https://github.com/sQVe/tau/commit/b2b16e6c6a447267ed83558968d3f9fc2ca83af0) Thanks
+  [@sQVe](https://github.com/sQVe)! - Read a shell's `-s` flag as a script from standard input, so
+  `bash -s foo` names no script file. Treat an unreadable `env -S` value after a `command -v` lookup
+  as running nothing, so a lookup is no longer blocked, while a `setsid -f` fork before the lookup
+  still detaches. Tell the caller of a script-file block to run the script command directly, because
+  a log file cannot clear that block.
+
+- [#875](https://github.com/sQVe/tau/pull/875)
+  [`4f44ec3`](https://github.com/sQVe/tau/commit/4f44ec3ae44abf9b8e9c9ec3b2ae841fc99fde54) Thanks
+  [@sQVe](https://github.com/sQVe)! - Share the env program-word predicate between the commit
+  guard's two env scans, and pass the started terminal, deadline, and abort signal to the
+  started-tab readback through its request.
+
+- [#872](https://github.com/sQVe/tau/pull/872)
+  [`502ca9a`](https://github.com/sQVe/tau/commit/502ca9abc87f58325e9ff7282b8953733b7dfc73) Thanks
+  [@sQVe](https://github.com/sQVe)! - Give tests that start real processes a budget above the
+  in-process default.
+
+- [#874](https://github.com/sQVe/tau/pull/874)
+  [`ffde41e`](https://github.com/sQVe/tau/commit/ffde41ede090345a962a657221d4034076d3e1bf) Thanks
+  [@sQVe](https://github.com/sQVe)! - The started-model readback now reads the attempt's foreground
+  value once. Its deadline and failure-streak behaviour is unchanged.
+
 ## 1.6.7
 
 ### Patch Changes
