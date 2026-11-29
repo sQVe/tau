@@ -2,10 +2,24 @@ import { takesShellOptionValue } from '../../shell/shellScript.js';
 import { matchingBrace } from './braceMatching.js';
 import { isUnresolvedWord, startsWithExpansion } from './unresolvedWords.js';
 
-export type ShellMode =
-  | { kind: 'inline'; codes: string[] }
-  | { kind: 'file'; names: string[]; codes: string[]; stdinMayBeCode: boolean }
-  | { kind: 'stdin'; codes: string[] };
+interface InlineMode {
+  kind: 'inline';
+  codes: string[];
+}
+
+interface FileMode {
+  kind: 'file';
+  names: string[];
+  codes: string[];
+  stdinMayBeCode: boolean;
+}
+
+interface StdinMode {
+  kind: 'stdin';
+  codes: string[];
+}
+
+export type ShellMode = InlineMode | FileMode | StdinMode;
 
 interface ShortOption {
   letters: string;
@@ -13,8 +27,11 @@ interface ShortOption {
   tail: string;
 }
 
+// A file operand carries only its names, because the caller decides the codes and whether
+// standard input may be code.
 type ResolvedModeStep =
-  | { readonly kind: 'mode'; readonly mode: ShellMode }
+  | { readonly kind: 'mode'; readonly mode: InlineMode | StdinMode }
+  | { readonly kind: 'file'; readonly names: string[] }
   | { readonly kind: 'skip'; readonly next: number };
 
 interface Expansion {
@@ -232,7 +249,7 @@ const namesMayBeCode = (names: string[]): boolean => names.some(isModeOptionWord
 
 const emptyCodes = (): Codes => ({ seen: new Set<string>(), values: [] });
 
-const stdinMode = (codes: readonly string[]): ShellMode => ({
+const stdinMode = (codes: readonly string[]): StdinMode => ({
   kind: 'stdin',
   codes: [...codes],
 });
@@ -265,7 +282,7 @@ const fileMode = (
   names: string[],
   codes: readonly string[],
   stdinMayBeCode: boolean,
-): ShellMode => ({
+): FileMode => ({
   kind: 'file',
   names,
   codes: [...codes],
@@ -374,7 +391,9 @@ const resolvedModeStep = (
   const attached = attachedInlineCode(word);
 
   if (attached !== undefined) {
-    return { kind: 'mode', mode: { kind: 'inline', codes: copyCodes(codes, [attached]).values } };
+    const nextCodes = copyCodes(codes, [attached]);
+
+    return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
   }
 
   if (isInlineCodeWord(word)) {
@@ -407,7 +426,7 @@ const resolvedModeStep = (
   }
 
   if (!isOptionWord(word)) {
-    return { kind: 'mode', mode: fileMode([word], codes.values, false) };
+    return { kind: 'file', names: [word] };
   }
 
   return { kind: 'skip', next: index + 1 };
@@ -611,8 +630,8 @@ export const shellMode = (words: string[]): ShellMode => {
 
     // A later literal word is a second candidate while the first word could be an option, and then
     // the scan ends because the words after it are positional.
-    if (step.mode.kind === 'file') {
-      names.push(...step.mode.names);
+    if (step.kind === 'file') {
+      names.push(...step.names);
 
       return fileOperandMode(names, codes, state);
     }
