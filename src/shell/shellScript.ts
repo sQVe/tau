@@ -65,6 +65,8 @@ const shellFlagsOf = (word: string): ShellFlags => {
 
   const scansFlags = startsLikeOption(word) && !word.startsWith('--');
   const letters = scansFlags ? word.slice(1) : '';
+  // `+s` turns the option off, so only a `-s` word reads its script from standard input.
+  const enablesStdin = word.startsWith('-');
 
   for (const letter of letters) {
     if (letter === 'o' || letter === 'O') {
@@ -77,7 +79,7 @@ const shellFlagsOf = (word: string): ShellFlags => {
       break;
     }
 
-    if (letter === 's') {
+    if (letter === 's' && enablesStdin) {
       readsStdin = true;
     }
   }

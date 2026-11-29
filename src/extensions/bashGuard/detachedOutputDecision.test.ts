@@ -583,6 +583,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: false,
   },
   {
+    name: 'a setsid fork before a command lookup that discards stderr',
+    command: 'setsid -f command -v env 2>/dev/null',
+    blocked: true,
+  },
+  {
     name: 'a detached script the parser cannot parse',
     command: `sh -c "echo 'unterminated" > /tmp/x.log 2>&1 &`,
     blocked: true,

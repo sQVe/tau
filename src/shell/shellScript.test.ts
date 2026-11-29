@@ -92,6 +92,17 @@ it('reads the -c script of a shell that also reads standard input', () => {
   expect(shellScriptOf(['bash', '-sc', 'cmd'])).toEqual({ kind: 'script', script: 'cmd' });
 });
 
+it('runs the script file of a shell that turns the stdin flag off', () => {
+  expect(shellScriptOf(['bash', '+s', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });
+});
+
+it('reads a long shell option as no stdin flag', () => {
+  expect(shellScriptOf(['bash', '--restricted', 'script.sh'])).toEqual({
+    kind: 'file',
+    path: 'script.sh',
+  });
+});
+
 it('reads a lone dash as the end of the shell options', () => {
   expect(shellScriptOf(['bash', '-'])).toEqual({ kind: 'none' });
   expect(shellScriptOf(['bash', '-', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });

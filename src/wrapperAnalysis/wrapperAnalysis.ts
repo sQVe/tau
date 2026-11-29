@@ -423,21 +423,13 @@ export const withEnvSplitStrings = (words: readonly string[]): ExpandedWords => 
 const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
 
 // An `env -S` value that depends on the environment may name `setsid`, so the caller must fail
-// closed.
+// closed, unless a lookup names a command instead of running it.
 export const detachesProcess = (words: readonly string[]): boolean => {
   const expanded = withEnvSplitStrings(words);
   const { lookup, wrappers } = commandStart(expanded.words);
 
-  // A lookup names a command instead of running it, so an unreadable value after it runs nothing.
-  if (lookup) {
-    return false;
-  }
-
-  if (expanded.unreadable) {
-    return true;
-  }
-
-  return wrappers.some(({ name, index }) => {
+  // A wrapper that already ran before the lookup still forks, whatever the lookup names.
+  const detaches = wrappers.some(({ name, index }) => {
     if (name !== 'setsid') {
       return false;
     }
@@ -448,6 +440,13 @@ export const detachesProcess = (words: readonly string[]): boolean => {
       .slice(index + 1, afterOptions)
       .some((option) => option === '--fork' || setsidForkOption.test(option));
   });
+
+  if (detaches) {
+    return true;
+  }
+
+  // A lookup names a command instead of running it, so an unreadable value after it runs nothing.
+  return expanded.unreadable && !lookup;
 };
 
 // The words a wrapper or keyword runs as a command. `lookup` is true when a `command -v` or
