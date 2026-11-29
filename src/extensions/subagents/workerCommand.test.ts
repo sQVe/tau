@@ -154,9 +154,13 @@ it('loads every built-in extension entry point behind an -e flag', () => {
     fileURLToPath(new URL('../verification/workerRecord.ts', import.meta.url)),
   ];
 
-  for (const entry of entryPoints) {
-    expect(commandLine[commandLine.indexOf(entry) - 1]).toBe('-e');
-  }
+  const flaggedEntries = commandLine.flatMap((argument, index) => {
+    const entry = commandLine[index + 1];
+
+    return argument === '-e' && entry !== undefined ? [entry] : [];
+  });
+
+  expect(flaggedEntries).toEqual(entryPoints);
 });
 
 it('loads the inbox extension without saved Tau settings', () => {

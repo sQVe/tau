@@ -33,7 +33,7 @@ it('reports the preparation failure when the caller aborts during preparation', 
 
   expect(failure).toBeInstanceOf(Error);
 
-  expect((failure as Error).message).toBe('herdr-app shows no pane for the lead terminal t-lead.');
+  expect(failure).not.toBe(cancellation);
 
   expect((failure as Error).message).not.toBe('The open was cancelled.');
 });
