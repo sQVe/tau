@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 
-import { decideAbandonedSnapshotNotice } from './abandonedSnapshotNotice.js';
+import {
+  abandonedSnapshotNoticeText,
+  decideAbandonedSnapshotNotice,
+} from './abandonedSnapshotNotice.js';
 
 const folder = '/agent/tmp/tau-worker-packages/launch-a';
 
@@ -26,4 +29,10 @@ const table: {
 
 it.each(table.map((row) => [row.name, row] as const))('%s', (_name, { facts, notice }) => {
   expect(decideAbandonedSnapshotNotice(facts)).toEqual(notice);
+});
+
+it('prefixes the cleanup message with the abandoned install notice', () => {
+  expect(abandonedSnapshotNoticeText(message)).toBe(
+    `Abandoned worker package install kept its snapshot: ${message}`,
+  );
 });

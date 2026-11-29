@@ -152,22 +152,16 @@ it('reports a rejected cleanup of an abandoned install', async () => {
 });
 
 it('reports nothing when an abandoned install removed its snapshot', async () => {
-  const removalStarted = Promise.withResolvers<undefined>();
-  const releaseRemoval = Promise.withResolvers<undefined>();
+  mkdirSync(snapshot, { recursive: true });
+
   const removals: FailedRemoval[] = [];
-
-  vi.mocked(removeSnapshotDirectory).mockImplementationOnce(async () => {
-    removalStarted.resolve(undefined);
-    await releaseRemoval.promise;
-
-    return undefined;
-  });
-
   const held = await abandonInstall((removal) => removals.push(removal));
 
   settleInstall(held);
-  await removalStarted.promise;
-  releaseRemoval.resolve(undefined);
+
+  await vi.waitFor(() => {
+    expect(existsSync(snapshot)).toBe(false);
+  });
 
   await new Promise<void>((resolve) => {
     setImmediate(resolve);

@@ -1312,6 +1312,7 @@ it('passes a kept abandoned snapshot to the launch sink', async () => {
   const result = await launching;
 
   expect(result.isError).toBe(true);
+  expect(removals).toEqual([]);
 
   install.resolve({
     extensions: [
