@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   statSync,
   symlinkSync,
@@ -508,6 +509,50 @@ const replaceStat = (path: string, reply: () => Promise<unknown>): void => {
 
 const failure = (message: string, code: string): Promise<never> =>
   Promise.reject(Object.assign(new Error(message), { code }));
+
+const mountInfoPath = '/proc/self/mountinfo';
+
+const replaceMountinfo = (reply: () => Promise<unknown>): void => {
+  vi.mocked(fsPromises.readFile).mockImplementation(((path: string, ...rest: never[]) =>
+    path === mountInfoPath
+      ? reply()
+      : actualFsPromises.readFile(path, ...rest)) as typeof fsPromises.readFile);
+};
+
+it('reports a finished scratch folder that holds a mount point', async () => {
+  const { agentDirectory, hc, scratchRoot, listTerminals } = setup();
+  const name = assignmentShortId('assignment-a');
+  const folder = makeFolder(scratchRoot, name);
+  const mounted = join(folder, 'mounted');
+  const kept = join(mounted, 'data.txt');
+
+  mkdirSync(mounted, { recursive: true });
+  writeFileSync(kept, 'keep');
+
+  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${mounted} rw - ext4 /dev/sda1 rw\n`));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  listTerminals([{ assignmentId: 'assignment-a', state: 'finished' }]);
+
+  const result = await sweepAt(hc, agentDirectory, bornAt(folder) + 2 * minute, []);
+
+  expect(result).toEqual({
+    removed: [],
+    errors: [],
+    failedRemovals: [
+      {
+        folder,
+        message: `Could not remove temporary folder ${folder}: it holds the mount point ${mounted}. Unmount it before deleting the folder by hand.`,
+      },
+    ],
+  });
+
+  expect(existsSync(kept)).toBe(true);
+  expect(readFileSync(kept, 'utf8')).toBe('keep');
+});
 
 it('dates a folder by its birth time when the file system reports one', async () => {
   const { agentDirectory, hc, scratchRoot, listTerminals } = setup();

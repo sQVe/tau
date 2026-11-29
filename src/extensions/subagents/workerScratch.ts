@@ -247,6 +247,20 @@ const mountFailureMessage = (folder: string, mountPoint: string): string =>
 const mountReadFailureMessage = (folder: string, error: unknown): string =>
   `Could not remove temporary folder ${folder}: the mount state could not be read: ${errorMessage(error)}. Check whether the folder itself or anything inside it is a mount point, and unmount any match before deleting the folder. If you cannot check, leave the folder alone.`;
 
+const mountRefusal = async (folder: string): Promise<string | undefined> => {
+  let mountPoints: string[];
+
+  try {
+    mountPoints = await readMountPoints();
+  } catch (error) {
+    return mountReadFailureMessage(folder, error);
+  }
+
+  const mountPoint = mountPointInside(folder, mountPoints);
+
+  return mountPoint === undefined ? undefined : mountFailureMessage(folder, mountPoint);
+};
+
 // Returns the cleanup error, so a caller without a handle can still report it. A missing folder is
 // success.
 export const removeAgentTemporaryFolder = async (
@@ -262,6 +276,12 @@ export const removeAgentTemporaryFolder = async (
     return isMissingFile(error) ? undefined : errorMessage(error);
   }
 
+  const refusal = await mountRefusal(folder);
+
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   try {
     await rm(folder, { recursive: true, force: true });
 
@@ -270,20 +290,6 @@ export const removeAgentTemporaryFolder = async (
     if (!isPermissionDenied(errorCode(error))) {
       return isMissingFile(error) ? undefined : errorMessage(error);
     }
-  }
-
-  let mountPoints: string[];
-
-  try {
-    mountPoints = await readMountPoints();
-  } catch (error) {
-    return mountReadFailureMessage(folder, error);
-  }
-
-  const mountPoint = mountPointInside(folder, mountPoints);
-
-  if (mountPoint !== undefined) {
-    return mountFailureMessage(folder, mountPoint);
   }
 
   try {
