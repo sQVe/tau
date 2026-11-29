@@ -1019,6 +1019,60 @@ it('allows a piped group that redirects its own stdin', () => {
   ).toBeUndefined();
 });
 
+it('blocks a piped group whose own stdin is a script file', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } < script.sh &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('blocks a piped group whose own stdin is an unresolved duplicate', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } 0<&3 &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('blocks a piped group whose own stdin is a here-string', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } <<< 'nohup app 2>/dev/null' &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('allows a piped group whose own stdin is a closed descriptor', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'x' | { cat; bash; } <&- &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('allows a piped group whose zero-padded stdin descriptor names the null device', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'x' | { cat; bash; } 00</dev/null &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('blocks a piped group whose last stdin redirection names a script file', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } </dev/null < script.sh &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
 it('allows a shell whose stdin duplicates a closed descriptor', () => {
   expect(decideDetachedOutput({ toolName: 'bash', command: 'bash <&- &' })).toBeUndefined();
 });

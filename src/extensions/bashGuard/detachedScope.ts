@@ -1,8 +1,9 @@
-import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
+import type { ShellCommand, ShellInput, ShellRedirection } from '../../shell/shell.js';
 import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis/wrapperAnalysis.js';
 import {
   discardsTarget,
   isDescriptor,
+  isDevNull,
   streamsOf,
   targetOf,
   terminal,
@@ -142,9 +143,23 @@ const redirectionDescriptors = (redirection: ShellRedirection): number[] => {
   return [fileDescriptor ?? 0];
 };
 
-// A group whose closing command redirects descriptor 0 reads that redirection, not the pipe.
-const redirectsStandardInput = (command: ShellCommand): boolean =>
-  command.redirections.some((redirection) => redirectionDescriptors(redirection).includes(0));
+// A group whose closing command sends standard input to a closed descriptor or the null device reads
+// no script from the pipe. Any other stdin redirection still hides a script the guard cannot read.
+const readsNoScriptFromPipe = (command: ShellCommand): boolean => {
+  let stdin: ShellInput | undefined;
+
+  for (const input of command.inputs) {
+    if (Number(input.descriptor ?? 0) === 0) {
+      stdin = input;
+    }
+  }
+
+  if (stdin?.kind === 'duplicate') {
+    return stdin.target === '-';
+  }
+
+  return stdin?.kind === 'file' && isDevNull(stdin.target);
+};
 
 // A closed non-subshell group restores every descriptor its own redirection changed, so an `exec`
 // inside it cannot carry those changes past the group.
@@ -308,8 +323,8 @@ export const compoundScope = (
 
   // A pipeline feeds the command it points at. When that command opens a group, every member of the
   // group inherits the pipe, so mark them too. A group that starts before the piping command is
-  // inside it, so its other members keep their own stdin. A group redirection of its own stdin
-  // replaces the pipe for every member.
+  // inside it, so its other members keep their own stdin. A group that sends its own stdin to a
+  // closed descriptor or the null device reads no script from the pipe.
   for (const [index, command] of commands.entries()) {
     const target = command.pipeTarget;
 
@@ -327,7 +342,7 @@ export const compoundScope = (
       continue;
     }
 
-    if (redirectsStandardInput(fedGroup.closing)) {
+    if (readsNoScriptFromPipe(fedGroup.closing)) {
       continue;
     }
 
