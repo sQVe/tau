@@ -307,44 +307,43 @@ it('reports a $ref under a combining keyword', () => {
   expect(referencePaths({ anyOf: [{ $ref: '#/$defs/x' }] }, 'tool')).toEqual(['tool/anyOf/0/$ref']);
 });
 
-it('reports a $ref under a property whose name is an annotation keyword', () => {
-  const schema = { properties: { default: { $ref: '#/$defs/x' } } };
-
-  expect(referencePaths(schema, 'tool')).toEqual(['tool/properties/default/$ref']);
-});
-
-it('reports a $ref under a definition whose name is an annotation keyword', () => {
-  const schema = { $defs: { title: { $ref: '#/$defs/x' } } };
-
-  expect(referencePaths(schema, 'tool')).toEqual(['tool/$defs', 'tool/$defs/title/$ref']);
-});
-
-it('reports a $ref under a legacy definition whose name is an annotation keyword', () => {
-  const schema = { definitions: { title: { $ref: '#/$defs/x' } } };
-
-  expect(referencePaths(schema, 'tool')).toEqual([
-    'tool/definitions',
-    'tool/definitions/title/$ref',
-  ]);
-});
-
-it('reports a $ref under a pattern property whose name is an annotation keyword', () => {
-  const schema = { patternProperties: { default: { $ref: '#/$defs/x' } } };
-
-  expect(referencePaths(schema, 'tool')).toEqual(['tool/patternProperties/default/$ref']);
-});
-
-it('reports a $ref under a dependency whose name is an annotation keyword', () => {
-  const schema = { dependencies: { default: { $ref: '#/$defs/x' } } };
-
-  expect(referencePaths(schema, 'tool')).toEqual(['tool/dependencies/default/$ref']);
-});
-
-it('reports a $ref under a dependent schema whose name is an annotation keyword', () => {
-  const schema = { dependentSchemas: { title: { $ref: '#/$defs/x' } } };
-
-  expect(referencePaths(schema, 'tool')).toEqual(['tool/dependentSchemas/title/$ref']);
-});
+it.each([
+  {
+    name: 'a property',
+    schema: { properties: { default: { $ref: '#/$defs/x' } } },
+    expected: ['tool/properties/default/$ref'],
+  },
+  {
+    name: 'a definition',
+    schema: { $defs: { title: { $ref: '#/$defs/x' } } },
+    expected: ['tool/$defs', 'tool/$defs/title/$ref'],
+  },
+  {
+    name: 'a legacy definition',
+    schema: { definitions: { title: { $ref: '#/$defs/x' } } },
+    expected: ['tool/definitions', 'tool/definitions/title/$ref'],
+  },
+  {
+    name: 'a pattern property',
+    schema: { patternProperties: { default: { $ref: '#/$defs/x' } } },
+    expected: ['tool/patternProperties/default/$ref'],
+  },
+  {
+    name: 'a dependency',
+    schema: { dependencies: { default: { $ref: '#/$defs/x' } } },
+    expected: ['tool/dependencies/default/$ref'],
+  },
+  {
+    name: 'a dependent schema',
+    schema: { dependentSchemas: { title: { $ref: '#/$defs/x' } } },
+    expected: ['tool/dependentSchemas/title/$ref'],
+  },
+])(
+  'reports a reference under $name whose name is an annotation keyword',
+  ({ schema, expected }) => {
+    expect(referencePaths(schema, 'tool')).toEqual(expected);
+  },
+);
 
 it('does not treat a keyword-named property as a reference', () => {
   const schema = { properties: { $ref: { type: 'string' } } };
