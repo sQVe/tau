@@ -409,6 +409,8 @@ it.each<{ name: string; base: string; message: (root: string) => string }>([
 });
 
 it('waits on the lock of a running mutation check for a full check of the same repository', async () => {
+  const deadline = Date.now() + sharedWaitMilliseconds;
+
   const { directory, gate, configure, configureFullCheck, context, run, runCount } =
     await fixture();
 
@@ -417,7 +419,6 @@ it('waits on the lock of a running mutation check for a full check of the same r
   await configureFullCheck([process.execPath, '-e', '0']);
 
   const mutation = run();
-  const deadline = Date.now() + sharedWaitMilliseconds;
 
   await waitFor(
     async () => (await runCount()) === 1,
@@ -454,6 +455,7 @@ it('waits on the lock of a running mutation check for a full check of the same r
 });
 
 it('waits on the lock of a running full check for a mutation check of the same repository', async () => {
+  const deadline = Date.now() + sharedWaitMilliseconds;
   const { directory, gate, configure, configureFullCheck, context, run } = await fixture();
 
   await configure(passReport, 0);
@@ -471,8 +473,6 @@ it('waits on the lock of a running full check for a mutation check of the same r
     exec: declinedExec,
     pollMilliseconds: 10,
   }).execute('call', {}, undefined, undefined, context as never);
-
-  const deadline = Date.now() + sharedWaitMilliseconds;
 
   await waitFor(
     async () => {
