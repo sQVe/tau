@@ -224,25 +224,36 @@ const notFoundExitCode = 3;
 
 export type HerdrAppKey = HerdrAppCommand | typeof getKey;
 
+const keyOf = (command: string, commandArguments: readonly string[]): HerdrAppKey | undefined => {
+  if (command === 'hc' && commandArguments[0] === getKey) {
+    return getKey;
+  }
+
+  return commandOf(command, commandArguments);
+};
+
+const getAddressOf = (commandArguments: readonly string[]): string => {
+  const delimiter = commandArguments.indexOf('--');
+
+  const address = delimiter === -1 ? undefined : commandArguments[delimiter + 1];
+
+  if (address === undefined || address === '') {
+    throw new Error('hc get needs a terminal address');
+  }
+
+  return address;
+};
+
 export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<HerdrAppKey> => {
   const startedForegrounds = new Map<string, StartedForeground>();
   const startedTerminals = new Set<string>();
 
   const execFake = createExecFake<HerdrAppKey>({
-    keyOf: (command, commandArguments) =>
-      command === 'hc' && commandArguments[0] === getKey
-        ? getKey
-        : commandOf(command, commandArguments),
+    keyOf,
     handlerFor: (key) => {
       if (key === getKey) {
         return (commandArguments) => {
-          const delimiter = commandArguments.indexOf('--');
-
-          const address = delimiter === -1 ? undefined : commandArguments[delimiter + 1];
-
-          if (address === undefined || address === '') {
-            throw new Error('hc get needs a terminal address');
-          }
+          const address = getAddressOf(commandArguments);
 
           const foreground = startedForegrounds.get(address);
 
@@ -273,11 +284,16 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
   });
 
   const exec: Exec = async (command, commandArguments, execOptions) => {
-    const key = commandOf(command, commandArguments);
+    const key = keyOf(command, commandArguments);
 
     // The launch commands, pane.split, space.new, and tab.new, are resolved before the inner fake
     // records the call, so a test mistake fails at the fake boundary without a half-applied launch.
     const foreground = isLaunchCommand(key) ? launchForegroundOf(key, commandArguments) : undefined;
+
+    // A lookup that names no address is refused before the inner fake records the call.
+    if (key === getKey) {
+      getAddressOf(commandArguments);
+    }
 
     const result = await execFake.exec(command, commandArguments, execOptions);
 

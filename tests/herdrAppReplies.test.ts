@@ -66,6 +66,15 @@ it('lists the spaces it was given with no tabs', async () => {
   });
 });
 
+it('lists the spaces for an ls that carries an argv', async () => {
+  const fake = createHerdrAppFake();
+
+  const result = await fake.exec('herdr-app', ['ls', '--argv', 'not json'], undefined);
+
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ spaces: [] });
+});
+
 it('counts a space launch and a tab launch and not a pane split', async () => {
   const fake = createHerdrAppFake();
 
@@ -95,6 +104,8 @@ it('refuses an hc get without a terminal address', async () => {
   await expect(fake.exec('hc', ['get', '--json', '--'], undefined)).rejects.toThrow(
     'hc get needs a terminal address',
   );
+
+  expect(fake.calls).toEqual([]);
 });
 
 it('refuses an hc get with no -- delimiter instead of reading a flag as the address', async () => {
@@ -103,6 +114,8 @@ it('refuses an hc get with no -- delimiter instead of reading a flag as the addr
   await expect(fake.exec('hc', ['get', '--json'], undefined)).rejects.toThrow(
     'hc get needs a terminal address',
   );
+
+  expect(fake.calls).toEqual([]);
 });
 
 it('reports a terminal it did not start as not_found', async () => {
