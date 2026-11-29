@@ -73,6 +73,14 @@ const pollsPerTerminalCheck = 10;
 
 // A worker saves its report and then exits, so a finished terminal only means the wait failed when
 // the assignment still lacks what the wait asks for after one more read.
+const savedEndReason = async (saved: Assignment | undefined): Promise<string | undefined> => {
+  if (saved === undefined) {
+    return undefined;
+  }
+
+  return readWorkerEndReason(saved.session.file, saved.createdAt);
+};
+
 const throwIfWorkerEnded = async (
   worker: ObservedWorker,
   isDone: (assignment: Assignment | undefined) => assignment is Assignment,
@@ -84,15 +92,13 @@ const throwIfWorkerEnded = async (
   }
 
   const saved = await readAssignment(worker.assignmentFilePath);
-  const sessionFile = saved?.session.file;
 
-  if (saved !== undefined && isDone(saved)) {
+  if (isDone(saved)) {
     return;
   }
 
   const exitCode = String(terminal.exit_code ?? 'unknown');
-  const reason = sessionFile === undefined ? undefined : await readWorkerEndReason(sessionFile);
-
+  const reason = await savedEndReason(saved);
   const reasonText = reason === undefined ? '' : ` ${reason}`;
 
   throw new Error(
