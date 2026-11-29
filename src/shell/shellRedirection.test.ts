@@ -118,14 +118,16 @@ describe('parseShellCommands', () => {
   });
 
   it('records a heredoc redirection where it appears among the others', () => {
-    expect(
-      parseShellCommands('cmd > out <<A 2>&1 <<B\nbody a\nA\nbody b\nB')?.[0]?.redirections,
-    ).toEqual([
+    const command = parseShellCommands('cmd > out <<A 2>&1 <<B\nbody a\nA\nbody b\nB')?.[0];
+
+    expect(command?.redirections).toEqual([
       { fileDescriptor: undefined, operator: '>', target: 'out' },
       { fileDescriptor: undefined, operator: '<<', heredoc: 0 },
       { fileDescriptor: 2, operator: '>&', target: '1' },
       { fileDescriptor: undefined, operator: '<<', heredoc: 1 },
     ]);
+
+    expect(command?.heredocs.map(({ body }) => body)).toEqual(['body a\n', 'body b\n']);
   });
 
   it('splits an append of both streams', () => {

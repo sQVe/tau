@@ -18,6 +18,9 @@ export interface PendingRedirection {
   operator: ShellRedirectionOperator;
 }
 
+export const fileDescriptorOf = (descriptor: string | undefined): number | undefined =>
+  descriptor === undefined ? undefined : Number(descriptor);
+
 // A digit word touching `<` or `>` is a file descriptor. Quoting makes it an ordinary word.
 const isDigitWord = (word: string): boolean => /^\d+$/u.test(word);
 

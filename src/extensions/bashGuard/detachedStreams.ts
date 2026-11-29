@@ -162,6 +162,8 @@ const applyHeredoc = (
   redirection: HeredocRedirection,
   heredocs: ShellCommand['heredocs'],
 ): void => {
+  // A body the parser never filled, such as a heredoc inside a command substitution in an expanding
+  // heredoc body, still redirects the descriptor, so the stream is unreadable instead of absent.
   const body = heredocs[redirection.heredoc]?.body;
   const target: StreamTarget = body === undefined ? unknownTarget : { kind: 'text', text: body };
 

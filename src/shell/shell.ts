@@ -2,7 +2,12 @@ import { afterLeadingWords } from '../wrapperAnalysis/wrapperAnalysis.js';
 import { readHeredocBody } from './shellHeredoc.js';
 import type { HeredocDelimiter, HeredocOperator } from './shellHeredoc.js';
 import { ShellIdentifiers } from './shellIdentifiers.js';
-import { inputKind, isIoNumber, readRedirectionOperator } from './shellRedirection.js';
+import {
+  fileDescriptorOf,
+  inputKind,
+  isIoNumber,
+  readRedirectionOperator,
+} from './shellRedirection.js';
 import type {
   PendingRedirection,
   ShellInputKind,
@@ -423,7 +428,7 @@ class ShellParser {
         state.redirectionTarget = true;
 
         state.pendingRedirection = {
-          fileDescriptor: descriptor === undefined ? undefined : Number(descriptor),
+          fileDescriptor: fileDescriptorOf(descriptor),
           descriptor,
           operator: redirection.operator,
         };
@@ -907,7 +912,7 @@ class ShellParser {
       ).length;
 
       const { descriptor } = heredocOperator;
-      const fileDescriptor = descriptor === undefined ? undefined : Number(descriptor);
+      const fileDescriptor = fileDescriptorOf(descriptor);
 
       state.command.redirections.push({
         fileDescriptor,
