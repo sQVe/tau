@@ -56,8 +56,8 @@ export const inputKind = (
 const longestRedirection = '<<<';
 const doubledRedirectionOperators = ['<>', '<&', '>>', '>&', '>|'] as const;
 
-// Consume one redirection operator. A heredoc never reaches `redirections`, so its operator stays
-// out of `ShellRedirectionOperator`.
+// Consume one redirection operator. A heredoc keeps its own redirection variant, so its operator
+// stays out of `ShellRedirectionOperator`.
 export const readRedirectionOperator = (
   source: string,
   position: number,

@@ -9,11 +9,18 @@ import type {
   ShellRedirectionOperator,
 } from './shellRedirection.js';
 
-export interface ShellRedirection {
-  fileDescriptor: number | undefined;
-  operator: ShellRedirectionOperator;
-  target: string;
-}
+export type ShellRedirection =
+  | {
+      fileDescriptor: number | undefined;
+      operator: ShellRedirectionOperator;
+      target: string;
+    }
+  | {
+      fileDescriptor: number | undefined;
+      operator: '<<';
+      // The index of the body in the command's `heredocs`, which bash fills in source order.
+      heredoc: number;
+    };
 
 export interface ShellInput {
   // The file descriptor word before the operator, or undefined for standard input.
@@ -895,8 +902,21 @@ class ShellParser {
     } else {
       this.commands.splice(state.wordCommandStart);
 
+      const heredocIndex = state.command.redirections.filter(
+        (redirection) => redirection.operator === '<<',
+      ).length;
+
+      const { descriptor } = heredocOperator;
+      const fileDescriptor = descriptor === undefined ? undefined : Number(descriptor);
+
+      state.command.redirections.push({
+        fileDescriptor,
+        operator: '<<',
+        heredoc: heredocIndex,
+      });
+
       state.command.inputs.push({
-        descriptor: heredocOperator.descriptor,
+        descriptor,
         kind: 'heredoc',
         target: '',
       });

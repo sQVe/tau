@@ -285,6 +285,96 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     command: "bash -c 'cmd \"unterminated'",
     blocked: false,
   },
+  {
+    name: 'a backgrounded shell that reads its script from a group heredoc',
+    command: "{ bash; } <<'EOF' &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose group heredoc script hides nothing',
+    command: "{ bash; } <<'EOF' &\ntrue\nEOF",
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded subshell that reads its script from a group heredoc',
+    command: "( bash ) <<'EOF' &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded subshell whose group heredoc script hides nothing',
+    command: "( bash ) <<'EOF' &\ntrue\nEOF",
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell that reads an unquoted group heredoc script',
+    command: '{ bash; } <<EOF &\nnohup app 2>/dev/null\nEOF',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose unquoted group heredoc script hides nothing',
+    command: '{ bash; } <<EOF &\ntrue\nEOF',
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell that reads a tab-stripped group heredoc script',
+    command: '{ bash; } <<-EOF &\n\tnohup app 2>/dev/null\n\tEOF',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose tab-stripped group heredoc script hides nothing',
+    command: '{ bash; } <<-EOF &\n\ttrue\n\tEOF',
+    blocked: false,
+  },
+  {
+    name: 'a piped shell that reads its script from a heredoc',
+    command: "printf 'x' | bash <<EOF &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
+  {
+    name: 'a piped shell whose heredoc script hides nothing',
+    command: "printf 'x' | bash <<EOF &\ntrue\nEOF",
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose group heredoc feeds another descriptor',
+    command: '{ bash; } 3<<EOF &\nnohup app 2>/dev/null\nEOF',
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose group here-string feeds another descriptor',
+    command: "{ bash; } 3<<< 'nohup app 2>/dev/null' &",
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose group heredoc is followed by the null device',
+    command: '{ bash; } <<EOF </dev/null &\nnohup app 2>/dev/null\nEOF',
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose group heredoc follows the null device',
+    command: '{ bash; } </dev/null <<EOF &\nnohup app 2>/dev/null\nEOF',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded group whose last shell reads a hidden heredoc script',
+    command: '{ cat; bash; } <<EOF &\nnohup app 2>/dev/null\nEOF',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded group whose only member is not a shell',
+    command: '{ true; } <<EOF &\nnohup app 2>/dev/null\nEOF',
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded redirection-only command whose heredoc cannot fail',
+    command: '2>/dev/null <<EOF &\nnohup app 2>/dev/null\nEOF',
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded redirection-only command whose here-string cannot fail',
+    command: "2>/dev/null <<< 'nohup app 2>/dev/null' &",
+    blocked: false,
+  },
 ])('decides $name', ({ command, blocked }) => {
   expect(blocks(command)).toBe(blocked);
 });
@@ -303,6 +393,31 @@ it.each<{ name: string; command: string; reason: string }>([
   {
     name: 'a piped shell that only redirects another descriptor',
     command: "printf 'x' | bash 3</dev/null &",
+    reason: unreadableStdinReason,
+  },
+  {
+    name: 'a group heredoc script that hides a failure',
+    command: "{ bash; } <<'EOF' &\nnohup app 2>/dev/null\nEOF",
+    reason: blockReason,
+  },
+  {
+    name: 'a group heredoc that a later script file overrides',
+    command: '{ bash; } <<EOF <script.sh &\nnohup app 2>/dev/null\nEOF',
+    reason: scriptFileReason,
+  },
+  {
+    name: 'a group that reads a script file',
+    command: '{ bash; } <script.sh &',
+    reason: scriptFileReason,
+  },
+  {
+    name: 'a piped group whose heredoc script hides a failure',
+    command: "printf 'x' | { bash; } <<EOF &\nnohup app 2>/dev/null\nEOF",
+    reason: unreadableStdinReason,
+  },
+  {
+    name: 'a piped group whose heredoc script hides nothing',
+    command: "printf 'x' | { bash; } <<EOF &\ntrue\nEOF",
     reason: unreadableStdinReason,
   },
 ])('names the reason for $name', ({ command, reason }) => {

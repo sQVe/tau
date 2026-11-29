@@ -126,6 +126,10 @@ const outputRedirectionOperators: ReadonlySet<string> = new Set(['>', '>>', '>|'
 // The descriptors a redirection changes. `&>` changes both output streams, and so does an
 // unnumbered `>&word` whose word is a file.
 const redirectionDescriptors = (redirection: ShellRedirection): number[] => {
+  if (redirection.operator === '<<') {
+    return [redirection.fileDescriptor ?? 0];
+  }
+
   const { fileDescriptor, operator, target } = redirection;
 
   if (operator === '&>' || operator === '&>>') {

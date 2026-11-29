@@ -219,6 +219,21 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     command: "exec 3</dev/null; bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
     blocked: true,
   },
+  {
+    name: 'a detached shell whose stdin an exec feeds from a hidden heredoc',
+    command: 'exec 0<<EOF\nnohup app 2>/dev/null\nEOF\nbash &',
+    blocked: true,
+  },
+  {
+    name: 'a detached shell whose stdin an exec feeds from a heredoc that hides nothing',
+    command: 'exec 0<<EOF\ntrue\nEOF\nbash &',
+    blocked: false,
+  },
+  {
+    name: 'a detached shell after a group heredoc that restores the script file its exec set',
+    command: '{ exec 0<script.sh; } <<EOF; bash &\ntrue\nEOF',
+    blocked: false,
+  },
 ])('decides $name', ({ command, blocked }) => {
   expect(blocks(command)).toBe(blocked);
 });
@@ -227,6 +242,15 @@ it('names the hidden failure of a heredoc reached through a descriptor copy afte
   const decision = decideDetachedOutput({
     toolName: 'bash',
     command: "exec 3</dev/null; bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
+});
+
+it('names the hidden failure of a shell an exec feeds from a heredoc', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'exec 0<<EOF\nnohup app 2>/dev/null\nEOF\nbash &',
   });
 
   expect(blockedOutputReason(decision)).toBe(blockReason);
