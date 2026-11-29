@@ -185,6 +185,10 @@ const effectVisitors = (
     if (escapes && isFunctionValue(bindings, node.right)) {
       at(node.start, 'assigns a function or class to a property');
     }
+
+    if (node.left.type === 'Identifier') {
+      bindings.clearGlobalPath(node.left.name);
+    }
   },
   CallExpression: (node) => {
     const problem = callProblem(bindings, node);

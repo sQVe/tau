@@ -433,10 +433,19 @@ it('does not report an effect member read on a renamed or nested destructured bi
   const nested = 'const { config: { process } } = globalThis;\nexport const read = process.env;\n';
 
   const element = 'const [process] = globalThis.list;\nexport const read = process.env;\n';
+  const rest = 'const { ...rest } = globalThis;\nexport const read = rest.env;\n';
 
   expect(impurities('src/pure/decide.ts', renamed, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', nested, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', element, testRegistry)).toEqual([]);
+  expect(impurities('src/pure/decide.ts', rest, testRegistry)).toEqual([]);
+});
+
+it('does not report an effect member read on an alias that is reassigned', () => {
+  const source =
+    'let clock = globalThis.Date;\nclock = { now: 1 };\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
 it('does not report a member call on a local object', () => {

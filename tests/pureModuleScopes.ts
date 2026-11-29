@@ -33,6 +33,7 @@ interface WrappedExpression {
 export interface BindingScopes {
   declare: (name: string, kind: BindingKind) => void;
   declareBinding: (name: string, binding: Binding, functionScope: boolean) => void;
+  clearGlobalPath: (name: string) => void;
   enter: (functionScope: boolean) => void;
   exit: () => void;
   globalPathOf: (name: string) => string | undefined;
@@ -182,6 +183,15 @@ export const createBindingScopes = (): BindingScopes => {
 
   const globalPathOf = (name: string): string | undefined => bindingOf(name)?.globalPath;
 
+  // An assignment can replace the value a binding was declared with.
+  const clearGlobalPath = (name: string): void => {
+    const binding = bindingOf(name);
+
+    if (binding !== undefined) {
+      binding.globalPath = undefined;
+    }
+  };
+
   // A `for...of`/`for...in` head declares its binding from the iterable, so the kind is set just
   // before the head's declaration is read.
   const setLoopIterable = (node: Expression | null): void => {
@@ -197,6 +207,7 @@ export const createBindingScopes = (): BindingScopes => {
   };
 
   return {
+    clearGlobalPath,
     declare,
     declareBinding,
     enter,
@@ -298,8 +309,6 @@ const rootName = (node: Expression): string | undefined => {
 
   return value.type === 'MemberExpression' ? rootName(value.object) : undefined;
 };
-
-// Reads `Date.now` and `Date['now']` alike.
 
 const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
   bindings.kindOf(name) !== undefined && bindings.globalPathOf(name) !== name;
