@@ -491,7 +491,23 @@ it('does not report an effect member read after an uncalled assignment', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
-it('reports an effect member read before an uncalled assignment clears the path', () => {
+it('does not report an effect member read after a static block clears the path', () => {
+  const source =
+    'let clock = globalThis.Date;\nclass Holder {\n  static {\n    clock = { now: 1 };\n  }\n}\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('reports an effect member read after a static block assigns a global', () => {
+  const source =
+    'let clock = { now: 1 };\nclass Holder {\n  static {\n    clock = globalThis.performance;\n  }\n}\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:7: performance.now',
+  ]);
+});
+
+it('reports an effect member read after an uncalled assignment that would clear the path', () => {
   const source =
     'let clock = globalThis.Date;\nconst reset = () => {\n  clock = 1;\n};\nexport const read = clock.now;\n';
 

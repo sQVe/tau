@@ -16,10 +16,8 @@ import type {
 
 type BindingKind = 'escaping' | 'function' | 'local';
 
-interface Binding {
+interface Binding extends DeclaredBinding {
   depth: number;
-  globalPath: string | undefined;
-  kind: BindingKind;
 }
 
 interface DeclaredBinding {
@@ -29,6 +27,7 @@ interface DeclaredBinding {
 
 interface BindingScope {
   bindings: Map<string, Binding>;
+  deferred: boolean;
   functionScope: boolean;
 }
 
@@ -39,7 +38,7 @@ interface WrappedExpression {
 export interface BindingScopes {
   declare: (name: string, kind: BindingKind) => void;
   declareBinding: (name: string, binding: DeclaredBinding, functionScope: boolean) => void;
-  enter: (functionScope: boolean) => void;
+  enter: (functionScope: boolean, deferred?: boolean) => void;
   exit: () => void;
   globalPathOf: (name: string) => string | undefined;
   kindOf: (name: string) => BindingKind | undefined;
@@ -127,7 +126,7 @@ export const importedBindings = (program: Program): Set<string> =>
   );
 
 export const createBindingScopes = (): BindingScopes => {
-  const scopes: BindingScope[] = [{ bindings: new Map(), functionScope: true }];
+  const scopes: BindingScope[] = [{ bindings: new Map(), deferred: false, functionScope: true }];
   let functionDepth = 0;
   let loopIterable: Expression | null = null;
 
@@ -161,10 +160,12 @@ export const createBindingScopes = (): BindingScopes => {
     declareBinding(name, { globalPath: undefined, kind }, false);
   };
 
-  const enter = (functionScope: boolean): void => {
-    scopes.push({ bindings: new Map(), functionScope });
+  // A scope that runs later, such as a function body, cannot change the value a binding holds now,
+  // unlike a block that runs in place.
+  const enter = (functionScope: boolean, deferred = functionScope): void => {
+    scopes.push({ bindings: new Map(), deferred, functionScope });
 
-    if (functionScope) {
+    if (deferred) {
       functionDepth += 1;
     }
   };
@@ -176,7 +177,7 @@ export const createBindingScopes = (): BindingScopes => {
 
     const scope = scopes.pop();
 
-    if (scope?.functionScope === true) {
+    if (scope?.deferred === true) {
       functionDepth -= 1;
     }
   };

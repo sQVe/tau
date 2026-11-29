@@ -279,7 +279,8 @@ export const impurities = (path: string, source: string, registry: readonly stri
     },
     'SwitchStatement:exit': bindings.exit,
     StaticBlock: (node) => {
-      bindings.enter(true);
+      // A static block runs where it is written, so its assignments hold for later reads.
+      bindings.enter(true, false);
       declareFunctions(bindings, node.body);
     },
     'StaticBlock:exit': bindings.exit,
