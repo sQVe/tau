@@ -197,6 +197,7 @@ const launchForegroundOf = (
   commandArguments: readonly string[],
 ): StartedForeground | undefined => {
   if (key === 'tab.new') {
+    // A tab.new without a space is refused before the fake records the call.
     tabSpaceOf(commandArguments);
   }
 
@@ -232,9 +233,7 @@ const keyOf = (command: string, commandArguments: readonly string[]): HerdrAppKe
 };
 
 const getAddressOf = (commandArguments: readonly string[]): string => {
-  const delimiter = commandArguments.indexOf('--');
-
-  const address = delimiter === -1 ? undefined : commandArguments[delimiter + 1];
+  const address = argumentAfter(commandArguments, '--');
 
   if (address === undefined || address === '') {
     throw new Error('hc get needs a terminal address');
