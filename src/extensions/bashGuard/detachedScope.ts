@@ -18,7 +18,8 @@ export interface CompoundScope {
   enclosingByIndex: Map<string, Streams>;
   groups: readonly EnclosingGroup[];
   execs: readonly ExecCommand[];
-  // The indices whose standard input comes from an earlier pipeline element.
+  // The indices of commands whose standard input comes from a pipeline, including every member of
+  // a group that a pipeline feeds.
   pipedInputs: ReadonlySet<number>;
 }
 
@@ -140,6 +141,10 @@ const redirectionDescriptors = (redirection: ShellRedirection): number[] => {
 
   return [fileDescriptor ?? 0];
 };
+
+// A group whose closing command redirects descriptor 0 reads that redirection, not the pipe.
+const redirectsStandardInput = (command: ShellCommand): boolean =>
+  command.redirections.some((redirection) => redirectionDescriptors(redirection).includes(0));
 
 // A closed non-subshell group restores every descriptor its own redirection changed, so an `exec`
 // inside it cannot carry those changes past the group.
@@ -294,16 +299,42 @@ export const compoundScope = (
       groups.push({ closing: command, closingIndex: index, start });
     }
 
-    if (command.pipeTarget !== undefined) {
-      pipedInputs.add(command.pipeTarget);
-    }
-
     if (changesShellStreams(command)) {
       execs.push({ command, index, innermost: innermostGroupOf(commands, index) });
     }
   }
 
   groups.sort((left, right) => left.start - right.start || right.closingIndex - left.closingIndex);
+
+  // A pipeline feeds the command it points at. When that command opens a group, every member of the
+  // group inherits the pipe, so mark them too. A group that starts before the piping command is
+  // inside it, so its other members keep their own stdin. A group redirection of its own stdin
+  // replaces the pipe for every member.
+  for (const [index, command] of commands.entries()) {
+    const target = command.pipeTarget;
+
+    if (target === undefined) {
+      continue;
+    }
+
+    const fedGroup = groups.find(
+      (group) => group.start > index && group.start <= target && target < group.closingIndex,
+    );
+
+    if (fedGroup === undefined) {
+      pipedInputs.add(target);
+
+      continue;
+    }
+
+    if (redirectsStandardInput(fedGroup.closing)) {
+      continue;
+    }
+
+    for (let member = fedGroup.start; member < fedGroup.closingIndex; member += 1) {
+      pipedInputs.add(member);
+    }
+  }
 
   return { commands, inherited, from, enclosingByIndex: new Map(), groups, execs, pipedInputs };
 };

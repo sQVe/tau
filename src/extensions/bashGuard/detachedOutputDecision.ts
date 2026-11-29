@@ -69,8 +69,10 @@ type CommandScript =
   | { readonly kind: 'unreadableStdin' }
   | { readonly kind: 'file' };
 
+type StdinInput = ShellInput & { readonly kind: Exclude<ShellInput['kind'], 'duplicate'> };
+
 type StdinSlot =
-  | { readonly kind: 'input'; readonly input: ShellInput; readonly index: number }
+  | { readonly kind: 'input'; readonly input: StdinInput; readonly index: number }
   | { readonly kind: 'closed' }
   | { readonly kind: 'unknown' };
 
@@ -153,6 +155,8 @@ const scriptFacts = (
 // A shell reads its script from the last redirection that feeds descriptor 0 when no `-c` word names
 // one. Bash uses the last redirection, and a script file it reads from stdin is as unreadable as a
 // file operand. A duplicate descriptor copies what its target named at that point in the list.
+const isStdinInput = (input: ShellInput): input is StdinInput => input.kind !== 'duplicate';
+
 const stdinSlotOf = (inputs: readonly ShellInput[]): StdinSlot | undefined => {
   const open = new Map<number, StdinSlot>();
   let stdin: StdinSlot | undefined;
@@ -161,7 +165,7 @@ const stdinSlotOf = (inputs: readonly ShellInput[]): StdinSlot | undefined => {
     const descriptor = Number(input.descriptor ?? 0);
     let slot: StdinSlot;
 
-    if (input.kind !== 'duplicate') {
+    if (isStdinInput(input)) {
       slot = { kind: 'input', input, index };
     } else if (input.target === '-') {
       slot = { kind: 'closed' };
@@ -223,8 +227,6 @@ const stdinScriptOf = (command: ShellCommand, pipedStdin: boolean): CommandScrip
       return { kind: 'script', script: input.target };
     case 'file':
       return isDevNull(input.target) ? { kind: 'none' } : { kind: 'file' };
-    case 'duplicate':
-      return { kind: 'unreadableStdin' };
     default:
       return input.kind satisfies never;
   }

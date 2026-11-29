@@ -979,6 +979,46 @@ it('names an unreadable standard input when a pipeline feeds a shell', () => {
   expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
 });
 
+it('names an unreadable standard input for a shell later in a piped brace group', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'nohup app 2>/dev/null' | { cat; bash; } &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input for a shell later in a piped subshell', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'nohup app 2>/dev/null' | ( cat; bash ) &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('allows a group whose shell writes into a pipeline', () => {
+  expect(decideDetachedOutput({ toolName: 'bash', command: '{ bash; } | cat &' })).toBeUndefined();
+});
+
+it('keeps the stdin redirection of a shell in a piped group', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'nohup app 2>/dev/null' | { cat; bash </dev/null; } &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('allows a piped group that redirects its own stdin', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'x' | { cat; bash; } </dev/null &`,
+    }),
+  ).toBeUndefined();
+});
+
 it('allows a shell whose stdin duplicates a closed descriptor', () => {
   expect(decideDetachedOutput({ toolName: 'bash', command: 'bash <&- &' })).toBeUndefined();
 });
