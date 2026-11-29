@@ -3,6 +3,7 @@ import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
 export type StreamTarget =
   | { kind: 'terminal' }
   | { kind: 'file'; path: string }
+  | { kind: 'text'; text: string }
   | { kind: 'closed' }
   | { kind: 'unknown' };
 
@@ -118,6 +119,20 @@ const applyAmpersand = (
   streams.set(descriptor, unknownTarget);
 };
 
+// `<`, `<<<`, and `<>` name an input the shell reads, and `<&` duplicates an input descriptor.
+const applyInputRedirection = (streams: Streams, redirection: ShellRedirection): void => {
+  const { fileDescriptor, operator, target } = redirection;
+  const descriptor = fileDescriptor ?? 0;
+
+  if (operator === '<' || operator === '<>') {
+    streams.set(descriptor, fileTarget(target));
+  } else if (operator === '<<<') {
+    streams.set(descriptor, { kind: 'text', text: target });
+  } else {
+    applyAmpersand(streams, fileDescriptor, 0, target);
+  }
+};
+
 const applyRedirection = (streams: Streams, redirection: ShellRedirection): void => {
   const { fileDescriptor, operator, target } = redirection;
 
@@ -128,12 +143,10 @@ const applyRedirection = (streams: Streams, redirection: ShellRedirection): void
     streams.set(2, file);
   } else if (operator === '>' || operator === '>>' || operator === '>|') {
     streams.set(fileDescriptor ?? 1, fileTarget(target));
-  } else if (operator === '<>') {
-    streams.set(fileDescriptor ?? 0, fileTarget(target));
   } else if (operator === '>&') {
     applyAmpersand(streams, fileDescriptor, 1, target);
-  } else if (operator === '<&') {
-    applyAmpersand(streams, fileDescriptor, 0, target);
+  } else {
+    applyInputRedirection(streams, redirection);
   }
 };
 

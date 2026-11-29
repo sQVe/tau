@@ -361,7 +361,15 @@ const streamTargetKey = (target: StreamTarget | undefined): string => {
     return '';
   }
 
-  return target.kind === 'file' ? `file:${target.path}` : target.kind;
+  if (target.kind === 'file') {
+    return `file:${target.path}`;
+  }
+
+  if (target.kind === 'text') {
+    return `text:${target.text}`;
+  }
+
+  return target.kind;
 };
 
 export const enclosingOf = (

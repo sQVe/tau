@@ -77,6 +77,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: true,
   },
   {
+    name: 'a detached command whose stderr is a read-only stdin redirection',
+    command: 'cmd 2</dev/null &',
+    blocked: true,
+  },
+  {
     name: 'stderr duplicated from an inherited descriptor',
     command: 'cmd 2>&3 3>/dev/null &',
     blocked: true,
