@@ -13,6 +13,9 @@ export type StreamTarget =
 // terminal for stdout and stderr, and unresolved for any other descriptor.
 export type Streams = Map<number, StreamTarget>;
 
+type TargetRedirection = Extract<ShellRedirection, { target: string }>;
+type HeredocRedirection = Extract<ShellRedirection, { operator: '<<' }>;
+
 const devNull = '/dev/null';
 
 export const terminal: StreamTarget = { kind: 'terminal' };
@@ -48,7 +51,7 @@ const normalizeAbsolutePath = (path: string): string => {
 
 export const isDevNull = (path: string): boolean => normalizeAbsolutePath(path) === devNull;
 
-export const numericDescriptorOf = (target: string): number | undefined =>
+const numericDescriptorOf = (target: string): number | undefined =>
   /^\d+$/u.test(target) ? Number(target) : undefined;
 
 export const isDescriptor = (target: string): boolean =>
@@ -139,7 +142,7 @@ const applyAmpersand = (
   streams.set(descriptor, unknownTarget);
 };
 
-const applyInputRedirection = (streams: Streams, redirection: ShellRedirection): void => {
+const applyInputRedirection = (streams: Streams, redirection: TargetRedirection): void => {
   const { fileDescriptor, operator, target } = redirection;
   const descriptor = fileDescriptor ?? 0;
 
@@ -154,7 +157,30 @@ const applyInputRedirection = (streams: Streams, redirection: ShellRedirection):
   }
 };
 
-const applyRedirection = (streams: Streams, redirection: ShellRedirection): void => {
+const applyHeredoc = (
+  streams: Streams,
+  redirection: HeredocRedirection,
+  heredocs: ShellCommand['heredocs'],
+): void => {
+  // A body the parser never filled, such as a heredoc inside a command substitution in an expanding
+  // heredoc body, still redirects the descriptor, so the stream is unreadable instead of absent.
+  const body = heredocs[redirection.heredoc]?.body;
+  const target: StreamTarget = body === undefined ? unknownTarget : { kind: 'text', text: body };
+
+  streams.set(redirection.fileDescriptor ?? 0, target);
+};
+
+const applyRedirection = (
+  streams: Streams,
+  redirection: ShellRedirection,
+  heredocs: ShellCommand['heredocs'],
+): void => {
+  if (redirection.operator === '<<') {
+    applyHeredoc(streams, redirection, heredocs);
+
+    return;
+  }
+
   const { fileDescriptor, operator, target } = redirection;
 
   if (operator === '&>' || operator === '&>>') {
@@ -185,7 +211,7 @@ export const streamsOf = (
   }
 
   for (const redirection of command.redirections) {
-    applyRedirection(streams, redirection);
+    applyRedirection(streams, redirection, command.heredocs);
   }
 
   return streams;

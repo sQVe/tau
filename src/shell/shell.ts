@@ -2,18 +2,30 @@ import { afterLeadingWords } from '../wrapperAnalysis/wrapperAnalysis.js';
 import { readHeredocBody } from './shellHeredoc.js';
 import type { HeredocDelimiter, HeredocOperator } from './shellHeredoc.js';
 import { ShellIdentifiers } from './shellIdentifiers.js';
-import { inputKind, isIoNumber, readRedirectionOperator } from './shellRedirection.js';
+import {
+  fileDescriptorOf,
+  inputKind,
+  isIoNumber,
+  readRedirectionOperator,
+} from './shellRedirection.js';
 import type {
   PendingRedirection,
   ShellInputKind,
   ShellRedirectionOperator,
 } from './shellRedirection.js';
 
-export interface ShellRedirection {
-  fileDescriptor: number | undefined;
-  operator: ShellRedirectionOperator;
-  target: string;
-}
+export type ShellRedirection =
+  | {
+      fileDescriptor: number | undefined;
+      operator: ShellRedirectionOperator;
+      target: string;
+    }
+  | {
+      fileDescriptor: number | undefined;
+      operator: '<<';
+      // The index of the body in the command's `heredocs`, which bash fills in source order.
+      heredoc: number;
+    };
 
 export interface ShellInput {
   // The file descriptor word before the operator, or undefined for standard input.
@@ -416,7 +428,7 @@ class ShellParser {
         state.redirectionTarget = true;
 
         state.pendingRedirection = {
-          fileDescriptor: descriptor === undefined ? undefined : Number(descriptor),
+          fileDescriptor: fileDescriptorOf(descriptor),
           descriptor,
           operator: redirection.operator,
         };
@@ -895,8 +907,21 @@ class ShellParser {
     } else {
       this.commands.splice(state.wordCommandStart);
 
+      const heredocIndex = state.command.redirections.filter(
+        (redirection) => redirection.operator === '<<',
+      ).length;
+
+      const { descriptor } = heredocOperator;
+      const fileDescriptor = fileDescriptorOf(descriptor);
+
+      state.command.redirections.push({
+        fileDescriptor,
+        operator: '<<',
+        heredoc: heredocIndex,
+      });
+
       state.command.inputs.push({
-        descriptor: heredocOperator.descriptor,
+        descriptor,
         kind: 'heredoc',
         target: '',
       });

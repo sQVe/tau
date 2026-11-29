@@ -31,7 +31,7 @@ describe('parseShellCommands', () => {
         background: false,
         shellId: '0',
         pipeTarget: undefined,
-        redirections: [],
+        redirections: [{ fileDescriptor: undefined, operator: '<<', heredoc: 0 }],
       },
       {
         words: ['next'],
@@ -153,7 +153,7 @@ describe('parseShellCommands', () => {
         background: false,
         shellId: '0',
         pipeTarget: undefined,
-        redirections: [],
+        redirections: [{ fileDescriptor: undefined, operator: '<<', heredoc: 0 }],
       },
     ]);
   });

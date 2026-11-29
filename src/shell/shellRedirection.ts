@@ -18,6 +18,9 @@ export interface PendingRedirection {
   operator: ShellRedirectionOperator;
 }
 
+export const fileDescriptorOf = (descriptor: string | undefined): number | undefined =>
+  descriptor === undefined ? undefined : Number(descriptor);
+
 // A digit word touching `<` or `>` is a file descriptor. Quoting makes it an ordinary word.
 const isDigitWord = (word: string): boolean => /^\d+$/u.test(word);
 
@@ -56,8 +59,8 @@ export const inputKind = (
 const longestRedirection = '<<<';
 const doubledRedirectionOperators = ['<>', '<&', '>>', '>&', '>|'] as const;
 
-// Consume one redirection operator. A heredoc never reaches `redirections`, so its operator stays
-// out of `ShellRedirectionOperator`.
+// Consume one redirection operator. A heredoc keeps its own redirection variant, so its operator
+// stays out of `ShellRedirectionOperator`.
 export const readRedirectionOperator = (
   source: string,
   position: number,

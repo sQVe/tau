@@ -17,7 +17,6 @@ import {
   discardsStderr,
   isDescriptor,
   isDevNull,
-  numericDescriptorOf,
   showsStderr,
   streamsOf,
 } from './detachedStreams.js';
@@ -151,54 +150,6 @@ const descriptorOf = (input: ShellInput): number => Number(input.descriptor ?? 0
 const redirectsOwnStdin = (inputs: readonly ShellInput[]): boolean =>
   inputs.some((input) => descriptorOf(input) === 0);
 
-const heredocSlotOf = (
-  input: ShellInput,
-  index: number,
-  slots: ReadonlyMap<number, number | undefined>,
-): number | undefined => {
-  if (input.kind === 'heredoc') {
-    return index;
-  }
-
-  if (input.kind !== 'duplicate') {
-    return undefined;
-  }
-
-  const target = numericDescriptorOf(input.target);
-
-  return target === undefined ? undefined : slots.get(target);
-};
-
-// A duplicate copies the slot its target names at that point, so a heredoc that reaches descriptor 0
-// through a copy still feeds the shell's script.
-const stdinHeredocIndex = (inputs: readonly ShellInput[]): number | undefined => {
-  const slots = new Map<number, number | undefined>();
-  let stdin: number | undefined;
-
-  for (const [index, input] of inputs.entries()) {
-    const descriptor = descriptorOf(input);
-    const slot = heredocSlotOf(input, index, slots);
-
-    slots.set(descriptor, slot);
-
-    if (descriptor === 0) {
-      stdin = slot;
-    }
-  }
-
-  return stdin;
-};
-
-// A heredoc body reaches its command in source order, so the body at the same position as the
-// heredoc redirection feeds standard input.
-const heredocBodyFor = (command: ShellCommand, index: number): string | undefined => {
-  const position = command.inputs
-    .slice(0, index + 1)
-    .filter((input) => input.kind === 'heredoc').length;
-
-  return command.heredocs[position - 1]?.body;
-};
-
 const scriptOfTarget = (target: StreamTarget | undefined): CommandScript => {
   if (target === undefined || target.kind === 'closed') {
     return { kind: 'none' };
@@ -224,17 +175,7 @@ const stdinScriptOf = (
     return { kind: 'none' };
   }
 
-  const heredocIndex = stdinHeredocIndex(command.inputs);
-
-  if (heredocIndex !== undefined) {
-    const body = heredocBodyFor(command, heredocIndex);
-
-    return body === undefined ? { kind: 'unreadableStdin' } : { kind: 'script', script: body };
-  }
-
-  const hasOwnStdin = redirectsOwnStdin(command.inputs);
-
-  if (!hasOwnStdin && pipedStdin) {
+  if (!redirectsOwnStdin(command.inputs) && pipedStdin) {
     return { kind: 'unreadableStdin' };
   }
 
@@ -417,14 +358,14 @@ const hidesFailure = (
 // A command that only redirects runs no program, so it has no failure to hide unless one of its
 // redirections can fail while stderr is discarded.
 const redirectionCanFail = (redirection: ShellRedirection): boolean => {
+  if (redirection.operator === '<<' || redirection.operator === '<<<') {
+    return false;
+  }
+
   const { operator, target } = redirection;
 
   if (operator === '>&' || operator === '<&') {
     return !isDescriptor(target) && !isDevNull(target);
-  }
-
-  if (operator === '<<<') {
-    return false;
   }
 
   return !isDevNull(target);
