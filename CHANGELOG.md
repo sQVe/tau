@@ -1,5 +1,56 @@
 # tau
 
+## 1.6.16
+
+### Patch Changes
+
+- [#912](https://github.com/sQVe/tau/pull/912)
+  [`2789e35`](https://github.com/sQVe/tau/commit/2789e35f05799b9ee73921f809f57ebbf6e353ca) Thanks
+  [@sQVe](https://github.com/sQVe)! - The bash guard and the commit guard now read a shell's option
+  letters through one parser in `src/shell/shellOptions.ts`, so both guards give the same answer for
+  the same option word. The parser covers `-s`, `+s`, `-c`, `+c`, `-oc`, `--stdin`, `--rcfile` and
+  `--init-file`.
+
+  One verdict changes: `--stdin` now means standard input for `shellScriptOf`. Bash and sh reject
+  the word with `--stdin: invalid option` and exit 2, and zsh reads its code from standard input, so
+  the readers judge standard input instead of the file operand.
+  `shellScriptOf(['bash', '--stdin', 'x.sh'])` reports `none` instead of the file `x.sh`. The four
+  readers are the bash guard, the commit guard through `shellMode`, the inbox guard in
+  `src/extensions/inbox/guardDecision.ts`, and the started model readback in
+  `src/piStart/startedModel/startedModelReadback.ts`.
+
+  - The bash guard reads `bash --stdin script.sh` as a shell that reads the terminal, so it allows
+    the command instead of blocking an uninspectable script file. A detached
+    `bash --stdin script.sh >/dev/null 2>&1 &` reports a hidden failure instead of a script file.
+  - The started model readback reports a terminal whose foreground is `bash --stdin script.sh` as a
+    non-Pi foreground instead of waiting for Pi until the caller's deadline.
+  - The commit guard and the inbox keep their current verdicts; their cases pin the shared answer.
+
+  `+c`, `-oc` and `+s` keep their current answers, which bash disagrees with. A later change moves
+  those rules in the same parser.
+
+- [#909](https://github.com/sQVe/tau/pull/909)
+  [`6095096`](https://github.com/sQVe/tau/commit/6095096fe91542d4bb7323b1fc60b5d63716f195) Thanks
+  [@sQVe](https://github.com/sQVe)! - The bash guard and the commit guard now resolve a command's
+  standard input through one resolver in `src/shell/shellStreams.ts`, so both guards give the same
+  answer for the same command. Two verdicts change, and both follow bash:
+
+  - `bash -s <clean.txt 0<&7` fails in bash with `7: Bad file descriptor` and exit 1, so no code
+    runs. The commit guard now reports an unreadable standard input and blocks the command, instead
+    of reading `clean.txt` as code.
+  - `bash < evil.sh 0<&-` runs no code, because bash cannot open its standard input. The commit
+    guard now allows the command instead of reading `evil.sh` as code.
+
+  Bash reports the second failure with exit 126 and
+  `error creating buffered stream: Bad file descriptor` in a normal shell, a pty, and a pipe, and
+  with exit 0 under the repository's test runner. The guard's verdict does not depend on that
+  status. The decision case pins that no code runs, accepts either status, and asserts the message
+  when bash reports 126.
+
+  A standard input bash opens for writing only, such as `sh 0>log`, carries no code, so the commit
+  guard no longer reads `log` as shell code. A read-write redirection, such as `sh 0<>log`, stays
+  code, because bash reads it.
+
 ## 1.6.15
 
 ### Patch Changes
