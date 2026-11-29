@@ -7,7 +7,7 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 it('returns trimmed stdout, stderr, and code 0 when the source succeeds', async () => {
   const result = await runNodeSource(
-    "process.stdout.write(' output \\n'); process.stderr.write('warning');",
+    "process.stdout.write(' output \\n'); process.stderr.write(' warning \\n');",
   );
 
   expect(result.stdout).toBe('output');
@@ -17,10 +17,18 @@ it('returns trimmed stdout, stderr, and code 0 when the source succeeds', async 
 
 it('returns the exit code and stderr when the source exits nonzero', async () => {
   const result = await runNodeSource(
-    "process.stderr.write('source failed'); process.exitCode = 3;",
+    "process.stdout.write(' partial output \\n'); process.stderr.write('source failed'); process.exitCode = 3;",
   );
 
+  expect(result.stdout).toBe('partial output');
   expect(result.stderr).toContain('source failed');
+  expect(result.code).toBe(3);
+});
+
+it('falls back to the failure message when stderr holds only whitespace', async () => {
+  const result = await runNodeSource("process.stderr.write(' \\n'); process.exitCode = 3;");
+
+  expect(result.stderr).toContain('Command failed');
   expect(result.code).toBe(3);
 });
 

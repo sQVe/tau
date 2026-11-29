@@ -11,7 +11,7 @@ import { createTemporaryRepository, git } from './gitRepository.js';
 import { runNodeSource } from './nodeSourceHarness.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
-// Repository cases start up to 3 Git processes; the exit tests start one Node child.
+// The Git cases start up to 4 Git processes; the exit tests start one Node child that runs Git.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const executeFile = promisify(execFile);
@@ -77,7 +77,11 @@ const repositoryUrl = pathToFileURL(join(import.meta.dirname, 'gitRepository.ts'
 it('removes a repository when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const { stdout: directory, code } = await runNodeSource(
+  const {
+    stdout: directory,
+    stderr,
+    code,
+  } = await runNodeSource(
     `import { createTemporaryRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryRepository(() => {}, 'tau-repository-exit-'); process.stdout.write(directory);`,
   );
 
@@ -87,13 +91,17 @@ it('removes a repository when the process exits before cleanup runs', async ({
 
   expect(code).toBe(0);
   expect(directory).not.toBe('');
-  expect(existsSync(directory)).toBe(false);
+  expect(existsSync(directory), stderr).toBe(false);
 });
 
 it('removes a bare repository when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const { stdout: directory, code } = await runNodeSource(
+  const {
+    stdout: directory,
+    stderr,
+    code,
+  } = await runNodeSource(
     `import { createTemporaryBareRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryBareRepository(() => {}); process.stdout.write(directory);`,
   );
 
@@ -103,5 +111,5 @@ it('removes a bare repository when the process exits before cleanup runs', async
 
   expect(code).toBe(0);
   expect(directory).not.toBe('');
-  expect(existsSync(directory)).toBe(false);
+  expect(existsSync(directory), stderr).toBe(false);
 });

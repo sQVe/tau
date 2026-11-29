@@ -11,6 +11,9 @@ export interface NodeSourceResult {
 
 const executeFile = promisify(execFile);
 
+// A source that never settles must be killed instead of outliving its test.
+const sourceTimeout = 20_000;
+
 // A failing source must still report its output and cause, so this never throws.
 const readFailure = (error: unknown): NodeSourceResult => {
   if (typeof error !== 'object' || error === null) {
@@ -23,24 +26,25 @@ const readFailure = (error: unknown): NodeSourceResult => {
     code?: unknown;
   };
 
-  const stderrText = typeof stderr === 'string' && stderr !== '' ? stderr : errorMessage(error);
+  const stderrText = typeof stderr === 'string' ? stderr.trim() : '';
+  const reportedStderr = stderrText === '' ? errorMessage(error) : stderrText;
 
   return {
     stdout: typeof stdout === 'string' ? stdout.trim() : '',
-    stderr: stderrText,
+    stderr: reportedStderr,
     code: typeof code === 'number' ? code : undefined,
   };
 };
 
 export const runNodeSource = async (source: string): Promise<NodeSourceResult> => {
   try {
-    const { stdout, stderr } = await executeFile(process.execPath, [
-      '--input-type=module',
-      '--eval',
-      source,
-    ]);
+    const { stdout, stderr } = await executeFile(
+      process.execPath,
+      ['--input-type=module', '--eval', source],
+      { timeout: sourceTimeout },
+    );
 
-    return { stdout: stdout.trim(), stderr, code: 0 };
+    return { stdout: stdout.trim(), stderr: stderr.trim(), code: 0 };
   } catch (error) {
     return readFailure(error);
   }
