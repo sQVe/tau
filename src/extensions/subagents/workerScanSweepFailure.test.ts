@@ -1,4 +1,4 @@
-import { mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -81,30 +81,39 @@ const redirectedRoot = (scratchRoot: string, names: readonly string[]): string =
   return elsewhere;
 };
 
-it('notifies a failed removal once across scans', async () => {
-  const { context, notifications, scanner, scratchRoot } = setup();
+const redirectedNotice = (agentDirectory: string, elsewhere: string, name: string): string => {
+  const expectedRoot = join(realpathSync(agentDirectory), 'tmp', 'ws');
+  const canonicalRoot = realpathSync(elsewhere);
 
-  redirectedRoot(scratchRoot, ['assignment-a']);
+  return `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, name)} refused. Inspect the redirected root before you delete anything by hand.`;
+};
+
+it('notifies a failed removal once across scans', async () => {
+  const { agentDirectory, context, notifications, scanner, scratchRoot } = setup();
+
+  const elsewhere = redirectedRoot(scratchRoot, ['assignment-a']);
 
   await scanner.scan(context);
   await scanner.scan(context);
 
   expect(notifications).toEqual([
-    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
+    [redirectedNotice(agentDirectory, elsewhere, 'assignment-a'), 'error'],
   ]);
 });
 
 it('notifies each failed folder once across scans', async () => {
-  const { context, notifications, scanner, scratchRoot } = setup();
+  const { agentDirectory, context, notifications, scanner, scratchRoot } = setup();
 
-  redirectedRoot(scratchRoot, ['assignment-a', 'assignment-b']);
+  const elsewhere = redirectedRoot(scratchRoot, ['assignment-a', 'assignment-b']);
 
   await scanner.scan(context);
   await scanner.scan(context);
 
-  expect(notifications).toEqual([
-    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
-    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
+  const sorted = notifications.toSorted(([left], [right]) => left.localeCompare(right));
+
+  expect(sorted).toEqual([
+    [redirectedNotice(agentDirectory, elsewhere, 'assignment-a'), 'error'],
+    [redirectedNotice(agentDirectory, elsewhere, 'assignment-b'), 'error'],
   ]);
 });
 
@@ -126,9 +135,9 @@ it('notifies a sweep read error on every scan', async () => {
 });
 
 it('stops reporting failed removals when a notification clears the run', async () => {
-  const { context, notifications, scanner, scratchRoot } = setup();
+  const { agentDirectory, context, notifications, scanner, scratchRoot } = setup();
 
-  redirectedRoot(scratchRoot, ['assignment-a', 'assignment-b']);
+  const elsewhere = redirectedRoot(scratchRoot, ['assignment-a', 'assignment-b']);
 
   const clearingContext = {
     ...context,
@@ -142,15 +151,19 @@ it('stops reporting failed removals when a notification clears the run', async (
 
   await scanner.scan(clearingContext);
 
-  expect(notifications).toEqual([
-    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
-  ]);
+  const folderNotices = ['assignment-a', 'assignment-b'].map((name) =>
+    redirectedNotice(agentDirectory, elsewhere, name),
+  );
+
+  expect(notifications).toHaveLength(1);
+  expect(folderNotices).toContain(notifications[0]?.[0]);
+  expect(notifications[0]?.[1]).toBe('error');
 });
 
 it('reports a failed removal after another source reported the same folder', async () => {
-  const { context, notifications, scanner, scratchRoot } = setup();
+  const { agentDirectory, context, notifications, scanner, scratchRoot } = setup();
 
-  redirectedRoot(scratchRoot, ['assignment-a']);
+  const elsewhere = redirectedRoot(scratchRoot, ['assignment-a']);
 
   notifyOnce(context.ui, '', join(scratchRoot, 'assignment-a'), 'seeded', 'error');
   notifications.length = 0;
@@ -158,6 +171,6 @@ it('reports a failed removal after another source reported the same folder', asy
   await scanner.scan(context);
 
   expect(notifications).toEqual([
-    ['Worker folder sweep failed: Temporary root ws is redirected. Cleanup refused.', 'error'],
+    [redirectedNotice(agentDirectory, elsewhere, 'assignment-a'), 'error'],
   ]);
 });
