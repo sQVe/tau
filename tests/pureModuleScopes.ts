@@ -30,7 +30,7 @@ interface BindingScope {
   deferred: boolean;
   functionScope: boolean;
   // A path an assignment gave an outer binding inside this scope, which ends with the scope.
-  overrides: Map<string, string | undefined>;
+  overrides: Map<Binding, string | undefined>;
 }
 
 interface WrappedExpression {
@@ -213,13 +213,19 @@ export const createBindingScopes = (): BindingScopes => {
   const kindOf = (name: string): BindingKind | undefined => bindingOf(name)?.kind;
 
   const globalPathOf = (name: string): string | undefined => {
+    const binding = bindingOf(name);
+
+    if (binding === undefined) {
+      return undefined;
+    }
+
     for (const scope of scopes.toReversed()) {
-      if (scope.overrides.has(name)) {
-        return scope.overrides.get(name);
+      if (scope.overrides.has(binding)) {
+        return scope.overrides.get(binding);
       }
     }
 
-    return bindingOf(name)?.globalPath;
+    return binding.globalPath;
   };
 
   // A function that runs later, or never, cannot change the value a binding holds now. Its own
@@ -237,7 +243,7 @@ export const createBindingScopes = (): BindingScopes => {
       return;
     }
 
-    nearestDeferredScope().overrides.set(name, globalPath);
+    nearestDeferredScope().overrides.set(binding, globalPath);
   };
 
   // A `for...of`/`for...in` head declares its binding from the iterable, so the kind is set just

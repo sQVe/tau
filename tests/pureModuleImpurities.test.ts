@@ -484,6 +484,20 @@ it('does not report an effect member read on an alias that is reassigned', () =>
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('does not apply a function assignment to a shadowed binding', () => {
+  const localShadow =
+    'let clock = { now: 1 };\nexport const read = () => {\n  clock = globalThis.Date;\n  {\n    const clock = { now: 2 };\n    return clock.now;\n  }\n};\n';
+
+  const globalShadow =
+    'let clock = globalThis.Date;\nexport const read = () => {\n  clock = { now: 1 };\n  {\n    const clock = globalThis.performance;\n    return clock.now;\n  }\n};\n';
+
+  expect(impurities('src/pure/decide.ts', localShadow, testRegistry)).toEqual([]);
+
+  expect(impurities('src/pure/decide.ts', globalShadow, testRegistry)).toEqual([
+    'src/pure/decide.ts:6: performance.now',
+  ]);
+});
+
 it('does not report an effect member read after an assignment in the same function', () => {
   const source =
     'let clock = globalThis.Date;\nexport const read = () => {\n  clock = { now: 1 };\n  return clock.now;\n};\n';
