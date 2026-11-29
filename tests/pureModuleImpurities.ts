@@ -113,7 +113,9 @@ const effectCalls: ReadonlySet<string> = new Set([
 const callProblem = (bindings: BindingScopes, node: CallExpression): string | undefined => {
   const callee = node.callee.type === 'Identifier' ? node.callee.name : undefined;
 
-  if (callee === undefined || bindings.kindOf(callee) !== undefined) {
+  // A local function or class shadows the global; any other binding may still hold it, such as
+  // `globalThis.fetch`.
+  if (callee === undefined || bindings.kindOf(callee) === 'function') {
     return undefined;
   }
 

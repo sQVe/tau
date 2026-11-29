@@ -274,6 +274,19 @@ it('does not report a local function that shadows a global effect call', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('reports a call through an alias of a global effect member', () => {
+  const globalAlias = 'const fetch = globalThis.fetch;\nfetch();\n';
+  const windowAlias = 'const fetch = window.fetch;\nfetch();\n';
+
+  expect(impurities('src/pure/decide.ts', globalAlias, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: fetch()',
+  ]);
+
+  expect(impurities('src/pure/decide.ts', windowAlias, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: fetch()',
+  ]);
+});
+
 it('reports an inline type specifier as a runtime load', () => {
   const source =
     "import { type Task } from '../tasks.js';\nexport type { Facts } from '../facts.js';\nexport const read = (task: Task) => task;\n";
