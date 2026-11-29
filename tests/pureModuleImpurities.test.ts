@@ -786,6 +786,42 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = globalThis.Date;\n<any>clock = { now: 1 };\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:5: Date.now'],
+    name: 'reports an effect member read in the argument of a clearing call',
+    source:
+      'let clock = globalThis.Date;\nconst reset = () => {\n  clock = { now: 1 };\n};\nreset(clock.now);\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read in a loop after a definite write clears the alias',
+    source:
+      'let clock = globalThis.Date;\nclock = { now: 1 };\nfor (const item of other) {\n  clock.now;\n}\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a function is assigned then called',
+    source:
+      'let clock = globalThis.Date;\nlet reset;\nreset = () => {\n  clock = { now: 1 };\n};\nreset();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an inner write clears an outer global',
+    source:
+      'let clock = { now: 1 };\nif (maybe) {\n  clock = globalThis.Date;\n}\nconst read = () => {\n  clock = { now: 2 };\n  return clock.now;\n};\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:8: Math.random'],
+    name: 'reports an effect member read through an alias of a value with two globals',
+    source:
+      'let source = { now: 1 };\nif (maybe) {\n  source = globalThis.Date;\n} else {\n  source = globalThis.Math;\n}\nconst alias = source;\nexport const read = alias.random();\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after an awaited call assigns a global',
+    source:
+      'let clock = { now: 1 };\nconst init = () => {\n  clock = globalThis.Date;\n};\nawait init();\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {

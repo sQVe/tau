@@ -2,13 +2,14 @@ import { DefinitionType, ScopeType, analyze } from '@typescript-eslint/scope-man
 import type { Reference, Scope, Variable } from '@typescript-eslint/scope-manager';
 import { Visitor } from 'oxc-parser';
 import type {
-  AssignmentTarget,
   ArrowFunctionExpression,
+  AssignmentTarget,
   BindingIdentifier,
   BindingPattern,
   BindingRestElement,
-  BlockStatement,
   AssignmentExpression,
+  BlockStatement,
+  CallExpression,
   Expression,
   ExpressionStatement,
   ForInStatement,
@@ -61,6 +62,7 @@ type Identifier = BindingIdentifier | IdentifierReference;
 
 export interface ScopeFacts {
   assignExpression: (node: AssignmentExpression) => void;
+  callExpression: (node: CallExpression) => void;
   callStatement: (node: ExpressionStatement) => void;
   declare: (declaration: VariableDeclaration) => void;
   enterConditional: () => void;
@@ -322,7 +324,8 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   'ConditionalExpression:exit': facts.exitConditional,
   DoWhileStatement: facts.enterConditional,
   'DoWhileStatement:exit': facts.exitConditional,
-  ExpressionStatement: facts.callStatement,
+  'CallExpression:exit': facts.callExpression,
+  'ExpressionStatement:exit': facts.callStatement,
   ForInStatement: facts.enterLoop,
   'ForInStatement:exit': facts.exitLoop,
   ForOfStatement: facts.enterLoop,
@@ -576,6 +579,29 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return list;
   };
 
+  const inBodyList = (frame: Frame): boolean =>
+    frame.body === undefined || currentList() === frame.body;
+
+  const writeTop = (frame: Frame): boolean => conditionalDepth === 0 && inBodyList(frame);
+
+  const applyDefinite = (variable: Variable, path: string | undefined, at: number): void => {
+    const frame = currentFrame();
+
+    frame.definite.set(variable, {
+      at,
+      body: undefined,
+      list: currentList(),
+      path,
+      top: writeTop(frame),
+    });
+
+    frame.possible.delete(variable);
+  };
+
+  const addPossible = (variable: Variable, path: string | undefined): void => {
+    addGlobal(currentFrame().possible, variable, path);
+  };
+
   // The values that reach a read are the last definite write before it and every write that is not
   // definite, because a write that may not run can add a global value and never clear one.
   const resolvePath = (
@@ -583,37 +609,36 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     offset: number,
   ): { candidates: string[]; definite: string | undefined } => {
     const possible = new Set<string>();
-
-    for (const frame of frames) {
-      for (const path of frame.possible.get(variable) ?? []) {
-        possible.add(path);
-      }
-    }
-
     let definite: string | undefined;
     let found = false;
     const innermost = frames.length - 1;
 
-    for (let index = innermost; index >= 0; index -= 1) {
+    for (let index = innermost; index >= 0 && !found; index -= 1) {
       const frame = frames.at(index);
 
       if (frame === undefined) {
         continue;
       }
 
+      for (const path of frame.possible.get(variable) ?? []) {
+        possible.add(path);
+      }
+
       const head = frame.heads.get(variable);
       const write = frame.definite.get(variable);
-      const sameList = index !== innermost || write?.list === currentList();
+      // A definite write always runs in its own list, so a later read in the same frame sees it.
+      const fromOuterFrame = index !== innermost;
+      const writeRan = write !== undefined && write.at < offset;
+      const writeApplies = fromOuterFrame ? write !== undefined : writeRan;
       const headApplies = head !== undefined && withinBody(head, offset);
-      const writeApplies = write !== undefined && sameList;
 
       // The later of a loop head and a write in its body wins.
       let later: Write | undefined;
 
-      if (headApplies && writeApplies) {
-        later = head.at > write.at ? head : write;
-      } else if (writeApplies) {
-        later = write;
+      if (writeApplies && write !== undefined) {
+        const headWins = headApplies && head.at > write.at;
+
+        later = headWins ? head : write;
       } else if (headApplies) {
         later = head;
       }
@@ -621,13 +646,6 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       if (later !== undefined) {
         definite = later.path;
         found = true;
-
-        break;
-      }
-
-      // A write in another statement list may still run, so its value stays a candidate.
-      if (write?.path !== undefined) {
-        possible.add(write.path);
       }
     }
 
@@ -658,6 +676,46 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return variable === undefined ? [] : resolvePath(variable, node.start).candidates;
   };
 
+  // A binding keeps the writes of the function it holds, whether it starts with that function or is
+  // assigned one later.
+  const registerOwner = (variable: Variable | undefined, value: Expression | null): void => {
+    if (variable === undefined || value === null) {
+      return;
+    }
+
+    const functionValue = unwrapExpression(value);
+
+    if (
+      functionValue.type === 'ArrowFunctionExpression' ||
+      functionValue.type === 'FunctionExpression'
+    ) {
+      owners.set(functionValue, variable);
+    }
+  };
+
+  // A value that may hold more than one global keeps each of them.
+  const addValueGlobals = (
+    variable: Variable | undefined,
+    value: Expression | null,
+    path: string | undefined,
+  ): void => {
+    if (variable === undefined || value === null) {
+      return;
+    }
+
+    const identifier = unwrapExpression(value);
+
+    if (identifier.type !== 'Identifier') {
+      return;
+    }
+
+    for (const global of candidateGlobalPathsOf(identifier)) {
+      if (global !== path) {
+        addPossible(variable, global);
+      }
+    }
+  };
+
   const declare = (node: VariableDeclaration): void => {
     for (const declarator of node.declarations) {
       const path = pathOfValue(declarator.init);
@@ -667,6 +725,10 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
         if (variable !== undefined) {
           paths.set(variable, binding.path);
+
+          if (declarator.id.type === 'Identifier') {
+            addValueGlobals(variable, declarator.init, binding.path);
+          }
         }
       }
 
@@ -674,17 +736,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
         continue;
       }
 
-      const owner = declarations.get(declarator.id);
-
-      if (owner === undefined) {
-        continue;
-      }
-
-      const value = declarator.init === null ? undefined : unwrapExpression(declarator.init);
-
-      if (value?.type === 'ArrowFunctionExpression' || value?.type === 'FunctionExpression') {
-        owners.set(value, owner);
-      }
+      registerOwner(declarations.get(declarator.id), declarator.init);
     }
   };
 
@@ -711,29 +763,6 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   const isOuter = (variable: Variable, depth: number): boolean =>
     scopeDepth(variable.scope) < depth;
-
-  const inBodyList = (frame: Frame): boolean =>
-    frame.body === undefined || currentList() === frame.body;
-
-  const writeTop = (frame: Frame): boolean => conditionalDepth === 0 && inBodyList(frame);
-
-  const applyDefinite = (variable: Variable, path: string | undefined, at: number): void => {
-    const frame = currentFrame();
-
-    frame.definite.set(variable, {
-      at,
-      body: undefined,
-      list: currentList(),
-      path,
-      top: writeTop(frame),
-    });
-
-    frame.possible.delete(variable);
-  };
-
-  const addPossible = (variable: Variable, path: string | undefined): void => {
-    addGlobal(currentFrame().possible, variable, path);
-  };
 
   const setGlobalPath = (node: Identifier, path: string | undefined): void => {
     const variable = variableOf(node);
@@ -765,6 +794,13 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     const path = node.operator === '=' ? pathOfValue(node.right) : undefined;
 
     assignPattern(node.left, path);
+
+    if (node.left.type === 'Identifier') {
+      const variable = variableOf(node.left);
+
+      registerOwner(variable, node.right);
+      addValueGlobals(variable, node.right, path);
+    }
   };
 
   // The net effect a called function has on the bindings declared outside it.
@@ -923,26 +959,10 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effects.get(variable);
   };
 
-  // A call statement of a module-local function runs that function's writes. A call that may not
-  // run keeps its globals and clears nothing.
-  const callStatement = (node: ExpressionStatement): void => {
-    if (node.expression.type !== 'CallExpression') {
-      return;
-    }
-
-    const callee = unwrapExpression(node.expression.callee);
-    const variable = callee.type === 'Identifier' ? variableOf(callee) : undefined;
-    const effect = variable === undefined ? undefined : collectEffect(variable);
-
-    if (effect === undefined) {
-      return;
-    }
-
-    const definite = conditionalDepth === 0;
-
+  const applyEffect = (effect: FunctionEffect, definite: boolean, at: number): void => {
     for (const [target, path] of effect.definite) {
       if (definite) {
-        applyDefinite(target, path, node.start);
+        applyDefinite(target, path, at);
       } else {
         addPossible(target, path);
       }
@@ -955,8 +975,38 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
   };
 
+  const effectOfCall = (node: CallExpression): FunctionEffect | undefined => {
+    const callee = unwrapExpression(node.callee);
+    const variable = callee.type === 'Identifier' ? variableOf(callee) : undefined;
+
+    return variable === undefined ? undefined : collectEffect(variable);
+  };
+
+  // A call runs its function's writes. Only a call statement that runs unconditionally makes them
+  // definite; any other call can add a global value and clears nothing.
+  const callStatement = (node: ExpressionStatement): void => {
+    if (node.expression.type !== 'CallExpression') {
+      return;
+    }
+
+    const effect = effectOfCall(node.expression);
+
+    if (effect !== undefined) {
+      applyEffect(effect, conditionalDepth === 0, node.start);
+    }
+  };
+
+  const callExpression = (node: CallExpression): void => {
+    const effect = effectOfCall(node);
+
+    if (effect !== undefined) {
+      applyEffect(effect, false, node.start);
+    }
+  };
+
   const facts: ScopeFacts = {
     assignExpression,
+    callExpression,
     callStatement,
     candidateGlobalPathsOf,
     declare,
