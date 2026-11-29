@@ -336,6 +336,10 @@ const envSplitStringOptions = wrapperCommandOptions.get('env') ?? new Set<string
 
 const assignmentPattern = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 
+// The words `env` skips before its program word: empty words, options, and assignments.
+const isEnvProgramSkipWord = (word: string): boolean =>
+  word === '' || word.startsWith('-') || assignmentPattern.test(word);
+
 const directorySyntaxPattern = /[$`'"]/u;
 
 // Byte values read as latin1 that start a native executable, which the kernel runs itself.
@@ -396,7 +400,7 @@ const envProgramIndex = (words: readonly string[]): number => {
       continue;
     }
 
-    if (word === '' || word.startsWith('-') || assignmentPattern.test(word)) {
+    if (isEnvProgramSkipWord(word)) {
       continue;
     }
 
@@ -473,7 +477,7 @@ const envTarget = (words: string[]): EnvSplitWords | undefined => {
       continue;
     }
 
-    if (word === '' || word.startsWith('-') || assignmentPattern.test(word)) {
+    if (isEnvProgramSkipWord(word)) {
       continue;
     }
 

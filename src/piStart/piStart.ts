@@ -289,11 +289,8 @@ const launch = async (
 
   try {
     const model = await readStartedTerminalModel(
-      request,
+      { ...request, terminal, deadline, signal: runtime.signal },
       reply,
-      terminal,
-      deadline,
-      runtime.signal,
     );
 
     return { ...facts, kind: 'completed', reply, terminal, model };
@@ -423,7 +420,10 @@ async function startSession(
 
   // The handover result carries the model, so an abort after the terminal exists reports the started
   // tab instead of a start without a model. A right-of start can return without a model.
-  const model = await readStartedTerminalModel(request, reply, terminal, deadline, runtime.signal);
+  const model = await readStartedTerminalModel(
+    { ...request, terminal, deadline, signal: runtime.signal },
+    reply,
+  );
 
   return { reply, target, terminal, model };
 }
@@ -468,7 +468,10 @@ export const startPiSessionRightOf = async (
     return { reply, terminal, model: undefined };
   }
 
-  const model = await readStartedTerminalModel(request, reply, terminal, deadline, runtime.signal);
+  const model = await readStartedTerminalModel(
+    { ...request, terminal, deadline, signal: runtime.signal },
+    reply,
+  );
 
   return { reply, terminal, model };
 };

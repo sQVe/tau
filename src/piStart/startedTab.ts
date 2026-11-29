@@ -8,6 +8,9 @@ export interface StartedTabReadRequest {
   readForegroundArgv: ReadForegroundArgv;
   model: string | undefined;
   task: string;
+  terminal: string;
+  deadline: number;
+  signal: AbortSignal | undefined;
 }
 
 // A launch that used its whole budget still leaves a window to read the model, so a slow launch is
@@ -75,20 +78,17 @@ export class StartedTabError extends Error {
 export const readStartedTerminalModel = async (
   request: StartedTabReadRequest,
   reply: string,
-  terminal: string,
-  deadline: number,
-  signal: AbortSignal | undefined,
 ): Promise<string> => {
   try {
     return await readStartedModel({
       readForegroundArgv: request.readForegroundArgv,
-      terminal,
+      terminal: request.terminal,
       model: request.model,
       message: request.task,
-      signal,
-      deadline: readbackDeadline(deadline),
+      signal: request.signal,
+      deadline: readbackDeadline(request.deadline),
     });
   } catch (error) {
-    throw new StartedTabError(reply, terminal, error);
+    throw new StartedTabError(reply, request.terminal, error);
   }
 };
