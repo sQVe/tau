@@ -145,9 +145,6 @@ const scriptFacts = (
   return membersFacts(factsOf, scope, undefined, depth);
 };
 
-// A shell reads its script from the last redirection that feeds descriptor 0 when no `-c` word names
-// one. Bash uses the last redirection, and a script file it reads from stdin is as unreadable as a
-// file operand. A heredoc body stays out of the streams, because it never reaches `redirections`.
 const lastStdinInputOf = (
   command: ShellCommand,
 ): { input: ShellInput; index: number } | undefined => {
@@ -188,9 +185,6 @@ const scriptOfTarget = (target: StreamTarget | undefined): CommandScript => {
   return { kind: 'unreadableStdin' };
 };
 
-// A shell reads its script from its own descriptor 0 redirection when it has one, then from a pipe,
-// then from the descriptor it inherits. A pipe wins over an inherited descriptor, and the own
-// redirection wins over the pipe.
 const stdinScriptOf = (
   command: ShellCommand,
   streams: Streams,
@@ -215,8 +209,6 @@ const stdinScriptOf = (
   return scriptOfTarget(streams.get(0));
 };
 
-// A shell that reads its script from standard input does not hand that input to the script, so a
-// nested shell must not read the outer script as its own. A `-c` script keeps the descriptor.
 const scriptInherited = (command: ShellCommand, streams: Streams): Streams => {
   if (shellScriptOf(command.arguments).kind !== 'none') {
     return streams;

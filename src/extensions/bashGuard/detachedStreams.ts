@@ -119,7 +119,6 @@ const applyAmpersand = (
   streams.set(descriptor, unknownTarget);
 };
 
-// `<`, `<<<`, and `<>` name an input the shell reads, and `<&` duplicates an input descriptor.
 const applyInputRedirection = (streams: Streams, redirection: ShellRedirection): void => {
   const { fileDescriptor, operator, target } = redirection;
   const descriptor = fileDescriptor ?? 0;
