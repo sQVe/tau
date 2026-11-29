@@ -142,18 +142,17 @@ const callProblem = (bindings: BindingScopes, node: CallExpression): string | un
 const isCurrentDate = (node: NewExpression): boolean =>
   node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
 
+const effectName = (name: string | undefined): string | undefined =>
+  name !== undefined && effectMembers.has(name) ? name : undefined;
+
 const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const name = memberName(node);
   const shadowed = node.object.type === 'Identifier' && isShadowedName(bindings, node.object.name);
 
-  return name !== undefined && !shadowed && effectMembers.has(name) ? name : undefined;
+  return shadowed ? undefined : effectName(memberName(node));
 };
 
-const globalEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const member = globalMemberName(bindings, node);
-
-  return member !== undefined && effectMembers.has(member) ? member : undefined;
-};
+const globalEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
+  effectName(globalMemberName(bindings, node));
 
 const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
   bareEffectName(bindings, node) ?? globalEffectName(bindings, node);

@@ -373,6 +373,12 @@ it('reports an effect member read through a destructured or chained global alias
   expect(impurities('src/pure/decide.ts', chained, testRegistry)).toEqual([
     'src/pure/decide.ts:3: Date.now',
   ]);
+
+  const stringKey = "const { 'Date': Date } = globalThis;\nexport const read = Date.now;\n";
+
+  expect(impurities('src/pure/decide.ts', stringKey, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+  ]);
 });
 
 it('does not report an effect member read on a local that shadows an alias of a global', () => {
@@ -398,6 +404,20 @@ it('does not report an effect member read on a destructured property that is not
 
   expect(impurities('src/pure/decide.ts', fromMember, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', fromLoop, testRegistry)).toEqual([]);
+});
+
+it('does not report an effect member read on a renamed or nested destructured binding', () => {
+  const renamed = 'const { config: process } = globalThis;\nexport const read = process.env;\n';
+
+  const nested = 'const { config: { process } } = globalThis;\nexport const read = process.env;\n';
+
+  const element = 'const [process] = globalThis.list;\nexport const read = process.env;\n';
+  const other = 'const { process: proc } = globalThis;\nexport const read = proc.env;\n';
+
+  expect(impurities('src/pure/decide.ts', renamed, testRegistry)).toEqual([]);
+  expect(impurities('src/pure/decide.ts', nested, testRegistry)).toEqual([]);
+  expect(impurities('src/pure/decide.ts', element, testRegistry)).toEqual([]);
+  expect(impurities('src/pure/decide.ts', other, testRegistry)).toEqual([]);
 });
 
 it('does not report a member call on a local object', () => {

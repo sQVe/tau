@@ -8,6 +8,7 @@ import type {
   MemberExpression,
   ParamPattern,
   Program,
+  PropertyKey,
   Statement,
   TSParameterProperty,
   VariableDeclaration,
@@ -271,13 +272,21 @@ export const propertyKey = ({ computed, property }: MemberExpression): string | 
     : undefined;
 };
 
-// The global object itself is the empty path, so `globalThis.process` names the path `process`.
 export const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
   bindings.kindOf(name) !== undefined && bindings.globalPathOf(name) !== name;
 
 const isGlobalObjectRoot = (bindings: BindingScopes, name: string | undefined): name is string =>
   name !== undefined && !isShadowedName(bindings, name) && globalObjects.has(name);
 
+const propertyPath = (path: string | undefined, key: string): string | undefined => {
+  if (path === undefined) {
+    return undefined;
+  }
+
+  return path === '' ? key : `${path}.${key}`;
+};
+
+// The global object itself is the empty path, so `globalThis.process` names the path `process`.
 const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): string | undefined => {
   if (node === null) {
     return undefined;
@@ -296,19 +305,52 @@ const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): str
   const parent = globalPathOfNode(bindings, value.object);
   const key = propertyKey(value);
 
-  if (parent === undefined || key === undefined) {
+  if (key === undefined) {
     return undefined;
   }
 
-  return parent === '' ? key : `${parent}.${key}`;
+  return propertyPath(parent, key);
 };
 
-const propertyPath = (path: string | undefined, name: string): string | undefined => {
-  if (path === undefined) {
-    return undefined;
+const patternKey = (key: PropertyKey): string | undefined => {
+  if (key.type === 'Identifier') {
+    return key.name;
   }
 
-  return path === '' ? name : `${path}.${name}`;
+  return key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined;
+};
+
+// A pattern binds the property keys of its initializer, so the global path follows the keys, not
+// the local names. An array element or a rest binding has no key, so its path is unknown.
+const patternBindingPaths = (
+  pattern: BindingPattern | BindingRestElement,
+  path: string | undefined,
+): { name: string; path: string | undefined }[] => {
+  switch (pattern.type) {
+    case 'Identifier':
+      return [{ name: pattern.name, path }];
+    case 'ObjectPattern':
+      return pattern.properties.flatMap((property) => {
+        if (property.type === 'RestElement') {
+          return patternBindingPaths(property.argument, undefined);
+        }
+
+        const key = property.computed ? undefined : patternKey(property.key);
+        const propertyPathValue = key === undefined ? undefined : propertyPath(path, key);
+
+        return patternBindingPaths(property.value, propertyPathValue);
+      });
+    case 'ArrayPattern':
+      return pattern.elements.flatMap((element) =>
+        element === null ? [] : patternBindingPaths(element, undefined),
+      );
+    case 'AssignmentPattern':
+      return patternBindingPaths(pattern.left, path);
+    case 'RestElement':
+      return patternBindingPaths(pattern.argument, undefined);
+    default:
+      return [];
+  }
 };
 
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {
@@ -384,7 +426,6 @@ export const declareVariables = (bindings: BindingScopes, node: VariableDeclarat
   const functionScope = node.kind === 'var';
 
   for (const declarator of node.declarations) {
-    const loopBinding = declarator.init === null;
     const initializer = declarator.init ?? bindings.takeLoopIterable();
 
     // A pattern binds properties of the initializer, such as a number from a function's `length`.
@@ -394,13 +435,10 @@ export const declareVariables = (bindings: BindingScopes, node: VariableDeclarat
     const kind =
       declarator.id.type === 'Identifier' ? aliasKind(bindings, initializer) : patternKind;
 
-    const path = loopBinding ? undefined : globalPathOfNode(bindings, initializer);
-    const destructured = declarator.id.type !== 'Identifier';
+    const path = globalPathOfNode(bindings, declarator.init);
 
-    for (const name of bindingNames(declarator.id)) {
-      const globalPath = destructured ? propertyPath(path, name) : path;
-
-      bindings.declareBinding(name, { globalPath, kind }, functionScope);
+    for (const binding of patternBindingPaths(declarator.id, path)) {
+      bindings.declareBinding(binding.name, { globalPath: binding.path, kind }, functionScope);
     }
   }
 };
