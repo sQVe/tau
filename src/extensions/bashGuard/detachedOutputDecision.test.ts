@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 
-import { blocks, loggedClose, nohupClose } from '../../../tests/bashGuardCommands.js';
-import { decideDetachedOutput } from './detachedOutputDecision.js';
+import {
+  blockedOutputReason,
+  blocks,
+  loggedClose,
+  nohupClose,
+} from '../../../tests/bashGuardCommands.js';
+import { blockReason, decideDetachedOutput } from './detachedOutputDecision.js';
 
 it.each<{ name: string; command: string; blocked: boolean }>([
   { name: 'a detached command that keeps stderr', command: 'cmd &', blocked: false },
@@ -112,6 +117,31 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: false,
   },
   {
+    name: 'a read-write redirection that writes a log in the working directory',
+    command: 'cmd 2<>log &',
+    blocked: false,
+  },
+  {
+    name: 'a detached command whose read-only redirection overwrites a discarded stderr',
+    command: 'cmd 2>/dev/null 2<log &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command whose read-only redirection overwrites a closed stderr',
+    command: 'cmd 2>&- 2<log &',
+    blocked: true,
+  },
+  {
+    name: 'a detached command whose stderr duplicates a read-only stdin redirection',
+    command: 'cmd < script.sh 2<&0 &',
+    blocked: true,
+  },
+  {
+    name: 'a nohup command whose stderr is a read-only stdin redirection',
+    command: 'nohup app 2<script.sh &',
+    blocked: true,
+  },
+  {
     name: 'a command the parser cannot parse',
     command: "cmd 2>/dev/null 'unterminated",
     blocked: false,
@@ -123,6 +153,17 @@ it.each<{ name: string; command: string; blocked: boolean }>([
   },
 ])('decides $name', ({ command, blocked }) => {
   expect(blocks(command)).toBe(blocked);
+});
+
+it.each([
+  'cmd 2>/dev/null 2<log &',
+  'cmd 2>&- 2<log &',
+  'cmd < script.sh 2<&0 &',
+  'nohup app 2<script.sh &',
+])('reports a hidden failure for %s', (command) => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
 });
 
 it('blocks the past nohup close whose stderr went to /dev/null', () => {

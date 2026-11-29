@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 
 import { blockedOutputReason, blocks } from '../../../tests/bashGuardCommands.js';
 import {
+  blockReason,
   decideDetachedOutput,
   scriptFileReason,
   unreadableStdinReason,
@@ -213,8 +214,22 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     command: 'exec 0<script.sh; exec <&-; bash &',
     blocked: false,
   },
+  {
+    name: 'a detached shell whose stdin duplicates a heredoc descriptor an exec also set',
+    command: "exec 3</dev/null; bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
 ])('decides $name', ({ command, blocked }) => {
   expect(blocks(command)).toBe(blocked);
+});
+
+it('names the hidden failure of a heredoc reached through a descriptor copy after an exec', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: "exec 3</dev/null; bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
 });
 
 it('names a script file a detached shell reads through an exec', () => {

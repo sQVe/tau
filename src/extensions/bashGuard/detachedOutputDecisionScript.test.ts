@@ -56,6 +56,26 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: false,
   },
   {
+    name: 'a piped shell that only redirects another descriptor',
+    command: "printf 'x' | bash 3</dev/null &",
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose stdin duplicates a write-only script file',
+    command: 'bash 1>script.sh 0<&1 &',
+    blocked: true,
+  },
+  {
+    name: 'a backgrounded shell whose stdin duplicates its own heredoc descriptor',
+    command: "bash 3<<'EOF' 0<&3 &\ntrue\nEOF",
+    blocked: false,
+  },
+  {
+    name: 'a backgrounded shell whose heredoc descriptor copy hides a failure',
+    command: "bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+    blocked: true,
+  },
+  {
     name: 'a backgrounded shell whose stdin duplicates its own null device output',
     command: 'bash 1>/dev/null 0<&1 &',
     blocked: false,
@@ -269,6 +289,28 @@ it.each<{ name: string; command: string; blocked: boolean }>([
   expect(blocks(command)).toBe(blocked);
 });
 
+it.each<{ name: string; command: string; reason: string }>([
+  {
+    name: 'a heredoc body reached through a descriptor copy',
+    command: "bash 3<<'EOF' 0<&3 &\nnohup app 2>/dev/null\nEOF",
+    reason: blockReason,
+  },
+  {
+    name: 'a write-only script file reached through a descriptor copy',
+    command: 'bash 1>script.sh 0<&1 &',
+    reason: scriptFileReason,
+  },
+  {
+    name: 'a piped shell that only redirects another descriptor',
+    command: "printf 'x' | bash 3</dev/null &",
+    reason: unreadableStdinReason,
+  },
+])('names the reason for $name', ({ command, reason }) => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command });
+
+  expect(blockedOutputReason(decision)).toBe(reason);
+});
+
 it('counts the enclosing script depth for a backgrounded script', () => {
   expect(blocks(nestedBackgroundedScript(2, 3))).toBe(true);
   expect(blocks(nestedBackgroundedScript(1, 2))).toBe(false);
@@ -436,6 +478,15 @@ it('allows a shell whose stdin duplicates the null device', () => {
 
 it('names a script file a duplicated stdin descriptor resolves to', () => {
   const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 3<script.sh 0<&3 &' });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
+});
+
+it('reads a numeric file operand as a script file instead of a heredoc slot', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: "bash 3<<'EOF' 0<3 &\nnohup app 2>/dev/null\nEOF",
+  });
 
   expect(blockedOutputReason(decision)).toBe(scriptFileReason);
 });

@@ -145,14 +145,39 @@ const scriptFacts = (
   return membersFacts(factsOf, scope, undefined, depth);
 };
 
-const lastStdinInputOf = (
-  command: ShellCommand,
-): { input: ShellInput; index: number } | undefined => {
-  let stdin: { input: ShellInput; index: number } | undefined;
+const redirectsOwnStdin = (inputs: readonly ShellInput[]): boolean =>
+  inputs.some((input) => Number(input.descriptor ?? 0) === 0);
 
-  for (const [index, input] of command.inputs.entries()) {
-    if (Number(input.descriptor ?? 0) === 0) {
-      stdin = { input, index };
+const heredocSlotOf = (
+  input: ShellInput,
+  index: number,
+  slots: ReadonlyMap<number, number | undefined>,
+): number | undefined => {
+  if (input.kind === 'heredoc') {
+    return index;
+  }
+
+  if (input.kind !== 'duplicate' || !isDescriptor(input.target)) {
+    return undefined;
+  }
+
+  return slots.get(Number(input.target));
+};
+
+// A duplicate copies the slot its target names at that point, so a heredoc that reaches descriptor 0
+// through a copy still feeds the shell's script.
+const stdinHeredocIndex = (inputs: readonly ShellInput[]): number | undefined => {
+  const slots = new Map<number, number | undefined>();
+  let stdin: number | undefined;
+
+  for (const [index, input] of inputs.entries()) {
+    const descriptor = Number(input.descriptor ?? 0);
+    const slot = heredocSlotOf(input, index, slots);
+
+    slots.set(descriptor, slot);
+
+    if (descriptor === 0) {
+      stdin = slot;
     }
   }
 
@@ -194,15 +219,17 @@ const stdinScriptOf = (
     return { kind: 'none' };
   }
 
-  const stdin = lastStdinInputOf(command);
+  const heredocIndex = stdinHeredocIndex(command.inputs);
 
-  if (stdin?.input.kind === 'heredoc') {
-    const body = heredocBodyFor(command, stdin.index);
+  if (heredocIndex !== undefined) {
+    const body = heredocBodyFor(command, heredocIndex);
 
     return body === undefined ? { kind: 'unreadableStdin' } : { kind: 'script', script: body };
   }
 
-  if (stdin === undefined && pipedStdin) {
+  const hasOwnStdin = redirectsOwnStdin(command.inputs);
+
+  if (!hasOwnStdin && pipedStdin) {
     return { kind: 'unreadableStdin' };
   }
 

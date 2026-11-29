@@ -2,7 +2,7 @@ import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
 
 export type StreamTarget =
   | { kind: 'terminal' }
-  | { kind: 'file'; path: string }
+  | { kind: 'file'; path: string; access: 'readOnly' | 'writable' }
   | { kind: 'text'; text: string }
   | { kind: 'closed' }
   | { kind: 'unknown' };
@@ -61,22 +61,33 @@ export const targetOf = (streams: Streams, fileDescriptor: number): StreamTarget
 // A stream with no redirection reaches the terminal, which is visible.
 export const showsStderr = (streams: Streams): boolean => {
   const stderr = targetOf(streams, 2);
-  const writesVisibleFile = stderr.kind === 'file' && !isDevNull(stderr.path);
+
+  const writesVisibleFile =
+    stderr.kind === 'file' && stderr.access === 'writable' && !isDevNull(stderr.path);
 
   return stderr.kind === 'terminal' || writesVisibleFile;
 };
 
-export const discardsTarget = (target: StreamTarget | undefined): boolean => {
-  if (target?.kind === 'closed') {
+// A read-only file refuses every write, so it discards the stream whatever path it names.
+export const discardsTarget = (target: StreamTarget): boolean => {
+  if (target.kind === 'closed') {
     return true;
   }
 
-  return target?.kind === 'file' && isDevNull(target.path);
+  if (target.kind !== 'file') {
+    return false;
+  }
+
+  return target.access === 'readOnly' || isDevNull(target.path);
 };
 
 export const discardsStderr = (streams: Streams): boolean => discardsTarget(targetOf(streams, 2));
 
-const fileTarget = (path: string): StreamTarget => ({ kind: 'file', path });
+const fileTarget = (path: string, access: 'readOnly' | 'writable'): StreamTarget => ({
+  kind: 'file',
+  path,
+  access,
+});
 
 const duplicatedTarget = (streams: Streams, target: string): StreamTarget => {
   if (target === '-') {
@@ -106,7 +117,7 @@ const applyAmpersand = (
     return;
   }
 
-  const file = fileTarget(target);
+  const file = fileTarget(target, 'writable');
 
   if (descriptor === 1 && fileDescriptor === undefined) {
     streams.set(1, file);
@@ -123,8 +134,10 @@ const applyInputRedirection = (streams: Streams, redirection: ShellRedirection):
   const { fileDescriptor, operator, target } = redirection;
   const descriptor = fileDescriptor ?? 0;
 
-  if (operator === '<' || operator === '<>') {
-    streams.set(descriptor, fileTarget(target));
+  if (operator === '<') {
+    streams.set(descriptor, fileTarget(target, 'readOnly'));
+  } else if (operator === '<>') {
+    streams.set(descriptor, fileTarget(target, 'writable'));
   } else if (operator === '<<<') {
     streams.set(descriptor, { kind: 'text', text: target });
   } else {
@@ -136,12 +149,12 @@ const applyRedirection = (streams: Streams, redirection: ShellRedirection): void
   const { fileDescriptor, operator, target } = redirection;
 
   if (operator === '&>' || operator === '&>>') {
-    const file = fileTarget(target);
+    const file = fileTarget(target, 'writable');
 
     streams.set(1, file);
     streams.set(2, file);
   } else if (operator === '>' || operator === '>>' || operator === '>|') {
-    streams.set(fileDescriptor ?? 1, fileTarget(target));
+    streams.set(fileDescriptor ?? 1, fileTarget(target, 'writable'));
   } else if (operator === '>&') {
     applyAmpersand(streams, fileDescriptor, 1, target);
   } else {

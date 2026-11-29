@@ -362,7 +362,7 @@ const streamTargetKey = (target: StreamTarget | undefined): string => {
   }
 
   if (target.kind === 'file') {
-    return `file:${target.path}`;
+    return `file:${target.access}:${target.path}`;
   }
 
   if (target.kind === 'text') {
