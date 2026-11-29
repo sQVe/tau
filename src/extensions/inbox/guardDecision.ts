@@ -60,6 +60,10 @@ export const typesIntoTerminal = (source: string): boolean => {
 
     const shellScript = shellScriptOf(command.arguments);
 
+    if (shellScript.kind === 'unreadable') {
+      return true;
+    }
+
     return shellScript.kind === 'script' && typesIntoTerminal(shellScript.script);
   });
 };

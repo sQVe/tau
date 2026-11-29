@@ -1,4 +1,5 @@
 import { classifyShellOption, takesShellOptionValue } from '../../shell/shellOptions.js';
+import type { ShellOptionWord, ShellStdinMode } from '../../shell/shellOptions.js';
 import { matchingBrace } from './braceMatching.js';
 import { isUnresolvedWord, startsWithExpansion } from './unresolvedWords.js';
 
@@ -19,20 +20,36 @@ interface StdinMode {
   codes: string[];
 }
 
-export type ShellMode = InlineMode | FileMode | StdinMode;
+interface UnreadableMode {
+  kind: 'unreadable';
+}
+
+export type ShellMode = InlineMode | FileMode | StdinMode | UnreadableMode;
 
 type ResolvedModeStep =
-  | { readonly kind: 'mode'; readonly mode: InlineMode | StdinMode }
+  | { readonly kind: 'mode'; readonly mode: InlineMode | StdinMode | UnreadableMode }
   | { readonly kind: 'file'; readonly names: string[] }
   | { readonly kind: 'skip'; readonly next: number };
+
+type CodeOperand =
+  | { readonly kind: 'code'; readonly code: string | undefined }
+  | { readonly kind: 'unreadable' };
+
+type UnresolvedStep =
+  | { readonly kind: 'words'; readonly file: string | undefined; readonly codes: string[] }
+  | { readonly kind: 'unreadable' };
 
 interface Expansion {
   readonly end: number;
   readonly canBeEmpty: boolean;
 }
 
+type InlineCodeOption = Extract<ShellOptionWord, { readonly kind: 'inlineCode' }>;
+
+type UnresolvedOptionResult = { readonly kind: 'ok' } | { readonly kind: 'unreadable' };
+
 interface ModeState {
-  namesStdin: boolean;
+  stdin: ShellStdinMode;
   optionMayBeCode: boolean;
 }
 
@@ -281,13 +298,15 @@ const fileMode = (
   stdinMayBeCode,
 });
 
-// A shell takes its code from the first operand after its options, so `-c --` and `-c -x` still
-// name the code word.
-const codeOperand = (words: string[], start: number): string | undefined => {
+const codeOperand = (words: string[], start: number): CodeOperand => {
   let index = start;
 
   while (index < words.length) {
     const word = words[index] ?? '';
+
+    if (classifyShellOption(word).kind === 'unreadable') {
+      return { kind: 'unreadable' };
+    }
 
     if (takesShellOptionValue(word)) {
       index += 2;
@@ -301,10 +320,32 @@ const codeOperand = (words: string[], start: number): string | undefined => {
       continue;
     }
 
-    return word;
+    return { kind: 'code', code: word };
   }
 
-  return undefined;
+  return { kind: 'code', code: undefined };
+};
+
+const inlineModeStep = (
+  words: string[],
+  index: number,
+  codes: Codes,
+  option: InlineCodeOption,
+): ResolvedModeStep => {
+  const start = index + (option.takesValue ? 2 : 1);
+
+  const operand =
+    option.attached === undefined
+      ? codeOperand(words, start)
+      : ({ kind: 'code', code: option.attached } satisfies CodeOperand);
+
+  if (operand.kind === 'unreadable') {
+    return { kind: 'mode', mode: { kind: 'unreadable' } };
+  }
+
+  const nextCodes = operand.code === undefined ? codes : copyCodes(codes, [operand.code]);
+
+  return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
 };
 
 const resolvedModeStep = (
@@ -316,20 +357,21 @@ const resolvedModeStep = (
   const word = words[index] ?? '';
   const option = classifyShellOption(word);
 
-  if (option.kind === 'inlineCode') {
-    const code = option.attached ?? codeOperand(words, index + 1);
-    const nextCodes = code === undefined ? codes : copyCodes(codes, [code]);
+  if (option.kind === 'unreadable') {
+    return { kind: 'mode', mode: { kind: 'unreadable' } };
+  }
 
-    return { kind: 'mode', mode: { kind: 'inline', codes: nextCodes.values } };
+  if (option.kind === 'inlineCode') {
+    return inlineModeStep(words, index, codes, option);
   }
 
   if (option.kind === 'stdin') {
-    state.namesStdin = option.enabled;
+    state.stdin = option.mode;
   }
 
   // After `-s`, a word that is not an option is a positional argument, so the shell still reads
   // its code from standard input.
-  if (state.namesStdin && !isOptionWord(word)) {
+  if (state.stdin === 'on' && !isOptionWord(word)) {
     return { kind: 'mode', mode: stdinMode(codes.values) };
   }
 
@@ -346,17 +388,20 @@ const resolvedModeStep = (
 
 // An unresolved mode word may expand to `-c`, so the word after it may be the code. It may also be
 // the file operand, so the first non-option word is a candidate while option scanning is active.
-const unresolvedModeStep = (
-  words: string[],
-  index: number,
-  names: string[],
-): { file: string | undefined; codes: string[] } => {
+const unresolvedModeStep = (words: string[], index: number, names: string[]): UnresolvedStep => {
   const word = words[index] ?? '';
   const file = names.length === 0 && !isOptionWord(word) ? word : undefined;
-  const code = codeOperand(words, index + 1);
+  const operand = codeOperand(words, index + 1);
 
-  return { file, codes: code === undefined ? [] : [code] };
+  if (operand.kind === 'unreadable') {
+    return { kind: 'unreadable' };
+  }
+
+  return { kind: 'words', file, codes: operand.code === undefined ? [] : [operand.code] };
 };
+
+const stdinMayBeCode = (state: ModeState): boolean =>
+  state.optionMayBeCode || state.stdin === 'stdinOrFile';
 
 // `--` ends option scanning only while it is active. A candidate recorded before it stays a
 // candidate and `--` is data for that candidate. Otherwise the next word is a file operand, and
@@ -366,7 +411,7 @@ const modeAtDoubleDash = (
   index: number,
   codes: Codes,
   names: string[],
-  optionMayBeCode: boolean,
+  state: ModeState,
 ): ShellMode => {
   const name = words[index + 1];
 
@@ -374,7 +419,7 @@ const modeAtDoubleDash = (
     const candidates = name === undefined ? names : [...names, name];
     const nextCodes = name === undefined ? codes : copyCodes(codes, [name]);
 
-    return fileMode(candidates, nextCodes.values, namesMayBeCode(names) || optionMayBeCode);
+    return fileMode(candidates, nextCodes.values, namesMayBeCode(names) || stdinMayBeCode(state));
   }
 
   if (name === undefined) {
@@ -391,22 +436,18 @@ const modeAtDoubleDash = (
 
   const candidates = words.slice(index + 1, Math.min(end + 1, words.length));
 
-  return fileMode(candidates, codes.values, end >= words.length || optionMayBeCode);
+  return fileMode(candidates, codes.values, end >= words.length || stdinMayBeCode(state));
 };
 
 // A file candidate from an ambiguous word still runs when a later word decides the mode, so keep it
 // in a file result next to that mode's code.
-const candidatesWithMode = (
-  names: string[],
-  mode: ShellMode,
-  optionMayBeCode: boolean,
-): ShellMode => {
+const candidatesWithMode = (names: string[], mode: ShellMode, state: ModeState): ShellMode => {
   if (names.length === 0) {
     return mode;
   }
 
   if (mode.kind === 'inline') {
-    return fileMode(names, mode.codes, optionMayBeCode);
+    return fileMode(names, mode.codes, stdinMayBeCode(state));
   }
 
   if (mode.kind === 'stdin') {
@@ -430,8 +471,13 @@ const braceFollowWords = (alternatives: string[]): { codes: string[]; names: str
   }
 
   const first = unwrapped.word;
+  const firstOption = classifyShellOption(first);
 
-  if (classifyShellOption(first).kind === 'inlineCode') {
+  if (firstOption.kind === 'unreadable') {
+    return { codes: rest, names: rest };
+  }
+
+  if (firstOption.kind === 'inlineCode') {
     return { codes: rest, names: [] };
   }
 
@@ -456,9 +502,13 @@ const unresolvedOptionStep = (
   index: number,
   codes: Codes,
   names: string[],
-): void => {
+): UnresolvedOptionResult => {
   const word = words[index] ?? '';
   const step = unresolvedModeStep(words, index, names);
+
+  if (step.kind === 'unreadable') {
+    return { kind: 'unreadable' };
+  }
 
   if (step.file !== undefined) {
     names.push(step.file);
@@ -474,10 +524,12 @@ const unresolvedOptionStep = (
   }
 
   addCodes(codes, step.codes);
+
+  return { kind: 'ok' };
 };
 
 const fileOperandMode = (names: string[], codes: Codes, state: ModeState): ShellMode =>
-  fileMode(names, codes.values, namesMayBeCode(names) || state.optionMayBeCode);
+  fileMode(names, codes.values, namesMayBeCode(names) || stdinMayBeCode(state));
 
 // An unresolved mode word either names a file operand itself or keeps the scan going as a
 // possible option.
@@ -491,8 +543,8 @@ const unresolvedMode = (
   const word = words[index] ?? '';
 
   if (!isModeOptionWord(word)) {
-    if (state.namesStdin) {
-      return candidatesWithMode(names, stdinMode(codes.values), state.optionMayBeCode);
+    if (state.stdin === 'on') {
+      return candidatesWithMode(names, stdinMode(codes.values), state);
     }
 
     names.push(word);
@@ -501,7 +553,10 @@ const unresolvedMode = (
   }
 
   state.optionMayBeCode ||= isOptionWord(word);
-  unresolvedOptionStep(words, index, codes, names);
+
+  if (unresolvedOptionStep(words, index, codes, names).kind === 'unreadable') {
+    return { kind: 'unreadable' };
+  }
 
   return undefined;
 };
@@ -509,17 +564,17 @@ const unresolvedMode = (
 export const shellMode = (words: string[]): ShellMode => {
   const codes = emptyCodes();
   const names: string[] = [];
-  const state: ModeState = { namesStdin: false, optionMayBeCode: false };
+  const state: ModeState = { stdin: 'absent', optionMayBeCode: false };
 
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? '';
 
     if (word === '--' || word === '-') {
-      if (state.namesStdin) {
-        return candidatesWithMode(names, stdinMode(codes.values), state.optionMayBeCode);
+      if (state.stdin === 'on') {
+        return candidatesWithMode(names, stdinMode(codes.values), state);
       }
 
-      return modeAtDoubleDash(words, index, codes, names, state.optionMayBeCode);
+      return modeAtDoubleDash(words, index, codes, names, state);
     }
 
     if (isUnresolvedWord(word)) {
@@ -548,7 +603,7 @@ export const shellMode = (words: string[]): ShellMode => {
       return fileOperandMode(names, codes, state);
     }
 
-    return candidatesWithMode(names, step.mode, state.optionMayBeCode);
+    return candidatesWithMode(names, step.mode, state);
   }
 
   if (names.length > 0) {

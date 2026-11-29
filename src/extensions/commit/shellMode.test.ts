@@ -23,6 +23,21 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     expected: { kind: 'inline', codes: ['git commit'] },
   },
   {
+    name: 'reads code after +c',
+    words: ['+c', 'git commit'],
+    expected: { kind: 'inline', codes: ['git commit'] },
+  },
+  {
+    name: 'reads code after a value-taking cluster with c',
+    words: ['-co', 'pipefail', 'git commit'],
+    expected: { kind: 'inline', codes: ['git commit'] },
+  },
+  {
+    name: 'reads code after a value letter and a later c',
+    words: ['-oc', 'posix', 'git commit'],
+    expected: { kind: 'inline', codes: ['git commit'] },
+  },
+  {
     name: 'reads code after a short-option cluster',
     words: ['-lc', 'git commit'],
     expected: { kind: 'inline', codes: ['git commit'] },
@@ -53,14 +68,59 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     expected: { kind: 'stdin', codes: [] },
   },
   {
-    name: 'reads a file after a stdin option is disabled by +s',
+    name: 'reads a file and possible standard input after +s',
     words: ['-s', '+s', 'script.sh'],
-    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: false },
+    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: true },
   },
   {
-    name: 'reads a file after a clustered +s disables stdin mode',
+    name: 'reads a file and possible standard input after a clustered +s',
     words: ['-s', '+es', 'script.sh'],
-    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: false },
+    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: true },
+  },
+  {
+    name: 'reads a value-letter doubt as unreadable',
+    words: ['-ocdablevars', 'f.sh'],
+    expected: { kind: 'unreadable' },
+  },
+  {
+    name: 'reads a code operand with a value-letter doubt as unreadable',
+    words: ['-c', '-ocdablevars', 'f.sh'],
+    expected: { kind: 'unreadable' },
+  },
+  {
+    name: 'reads an unresolved mode word before a value-letter doubt as unreadable',
+    words: ['$MODE', '-ocdablevars', 'f.sh'],
+    expected: { kind: 'unreadable' },
+  },
+  {
+    name: 'reads a brace first alternative with a value-letter doubt as code and file',
+    words: ['{-ocdablevars,commit.sh}'],
+    expected: {
+      kind: 'file',
+      names: ['{-ocdablevars,commit.sh}', 'commit.sh'],
+      codes: ['commit.sh'],
+      stdinMayBeCode: true,
+    },
+  },
+  {
+    name: 'reads a file and possible standard input after +s and --',
+    words: ['+s', '--', 'script.sh'],
+    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: true },
+  },
+  {
+    name: 'keeps possible standard input from +s next to a later inline mode',
+    words: ['$FLAG', '+s', '-c', 'git commit'],
+    expected: {
+      kind: 'file',
+      names: ['$FLAG'],
+      codes: ['git commit'],
+      stdinMayBeCode: true,
+    },
+  },
+  {
+    name: 'reads a file and possible standard input after a lone +s',
+    words: ['+s', 'script.sh'],
+    expected: { kind: 'file', names: ['script.sh'], codes: [], stdinMayBeCode: true },
   },
   {
     name: 'keeps standard input when a +o value contains s',
@@ -103,12 +163,12 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     expected: { kind: 'inline', codes: ['x'] },
   },
   {
-    name: 'keeps an earlier candidate next to an attached code',
+    name: 'keeps an earlier candidate next to an option word after c',
     words: ['{$FLAG,script.sh}', '-cx'],
     expected: {
       kind: 'file',
       names: ['{$FLAG,script.sh}', 'script.sh'],
-      codes: ['script.sh', 'x'],
+      codes: ['script.sh'],
       stdinMayBeCode: false,
     },
   },
