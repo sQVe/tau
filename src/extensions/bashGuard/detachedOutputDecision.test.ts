@@ -1,8 +1,17 @@
 import { expect, it } from 'vitest';
 
-import { loggedClose, nestedScript, nohupClose } from '../../../tests/bashGuardCommands.js';
+import {
+  blockedOutputReason,
+  loggedClose,
+  nestedScript,
+  nohupClose,
+} from '../../../tests/bashGuardCommands.js';
 import { quoteShellArgument } from '../../shell/shell.js';
-import { decideDetachedOutput } from './detachedOutputDecision.js';
+import {
+  decideDetachedOutput,
+  scriptFileReason,
+  unreadableStdinReason,
+} from './detachedOutputDecision.js';
 
 const blocks = (command: string): boolean =>
   decideDetachedOutput({ toolName: 'bash', command })?.block === true;
@@ -237,6 +246,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
   {
     name: 'a detached pipeline whose middle element discards the merged stream',
     command: 'cmd 2>&1 | cat >/dev/null | cat &',
+    blocked: true,
+  },
+  {
+    name: 'a detached group whose middle pipeline element closes its stdout',
+    command: '( cmd 2>&1 | cat >&- | cat ) 2>/tmp/outer.log &',
     blocked: true,
   },
   {
@@ -939,6 +953,140 @@ it('names a script file the guard cannot inspect', () => {
 
   expect(decision?.block).toBe(true);
   expect(decision?.reason).toContain('runs a shell script file that the guard cannot inspect');
+});
+
+it('names a script the guard cannot read from a duplicated stdin descriptor', () => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 0<&3 &' });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input when a heredoc has no body', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: 'bash <<EOF\n$(bash <<INNER)\nEOF',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input when a pipeline feeds a shell', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'cmd 2>/dev/null' | bash &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input for a shell later in a piped brace group', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'nohup app 2>/dev/null' | { cat; bash; } &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input for a shell later in a piped subshell', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'nohup app 2>/dev/null' | ( cat; bash ) &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('allows a group whose shell writes into a pipeline', () => {
+  expect(decideDetachedOutput({ toolName: 'bash', command: '{ bash; } | cat &' })).toBeUndefined();
+});
+
+it('keeps the stdin redirection of a shell in a piped group', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'nohup app 2>/dev/null' | { cat; bash </dev/null; } &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('allows a piped group that redirects its own stdin', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'x' | { cat; bash; } </dev/null &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('blocks a piped group whose own stdin is a script file', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } < script.sh &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('blocks a piped group whose own stdin is an unresolved duplicate', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } 0<&3 &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('blocks a piped group whose own stdin is a here-string', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } <<< 'nohup app 2>/dev/null' &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('allows a piped group whose own stdin is a closed descriptor', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'x' | { cat; bash; } <&- &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('allows a piped group whose zero-padded stdin descriptor names the null device', () => {
+  expect(
+    decideDetachedOutput({
+      toolName: 'bash',
+      command: `printf 'x' | { cat; bash; } 00</dev/null &`,
+    }),
+  ).toBeUndefined();
+});
+
+it('blocks a piped group whose last stdin redirection names a script file', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'x' | { cat; bash; } </dev/null < script.sh &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('allows a shell whose stdin duplicates a closed descriptor', () => {
+  expect(decideDetachedOutput({ toolName: 'bash', command: 'bash <&- &' })).toBeUndefined();
+});
+
+it('allows a shell whose stdin duplicates the null device', () => {
+  expect(
+    decideDetachedOutput({ toolName: 'bash', command: 'bash 3</dev/null 0<&3 &' }),
+  ).toBeUndefined();
+});
+
+it('names a script file a duplicated stdin descriptor resolves to', () => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 3<script.sh 0<&3 &' });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
 });
 
 it('fails closed when the command nests deeper than the parser inspects', () => {

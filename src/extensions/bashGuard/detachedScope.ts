@@ -1,6 +1,7 @@
-import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
+import type { ShellCommand, ShellInput, ShellRedirection } from '../../shell/shell.js';
 import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis/wrapperAnalysis.js';
 import {
+  discardsTarget,
   isDescriptor,
   isDevNull,
   streamsOf,
@@ -18,6 +19,9 @@ export interface CompoundScope {
   enclosingByIndex: Map<string, Streams>;
   groups: readonly EnclosingGroup[];
   execs: readonly ExecCommand[];
+  // The indices of commands whose standard input comes from a pipeline, including every member of
+  // a group that a pipeline feeds.
+  pipedInputs: ReadonlySet<number>;
 }
 
 interface EnclosingGroup {
@@ -137,6 +141,24 @@ const redirectionDescriptors = (redirection: ShellRedirection): number[] => {
   }
 
   return [fileDescriptor ?? 0];
+};
+
+// A group whose closing command sends standard input to a closed descriptor or the null device reads
+// no script from the pipe. Any other stdin redirection still hides a script the guard cannot read.
+const readsNoScriptFromPipe = (command: ShellCommand): boolean => {
+  let stdin: ShellInput | undefined;
+
+  for (const input of command.inputs) {
+    if (Number(input.descriptor ?? 0) === 0) {
+      stdin = input;
+    }
+  }
+
+  if (stdin?.kind === 'duplicate') {
+    return stdin.target === '-';
+  }
+
+  return stdin?.kind === 'file' && isDevNull(stdin.target);
 };
 
 // A closed non-subshell group restores every descriptor its own redirection changed, so an `exec`
@@ -283,6 +305,7 @@ export const compoundScope = (
 ): CompoundScope => {
   const groups: EnclosingGroup[] = [];
   const execs: ExecCommand[] = [];
+  const pipedInputs = new Set<number>();
 
   for (const [index, command] of commands.entries()) {
     const start = command.group;
@@ -298,7 +321,37 @@ export const compoundScope = (
 
   groups.sort((left, right) => left.start - right.start || right.closingIndex - left.closingIndex);
 
-  return { commands, inherited, from, enclosingByIndex: new Map(), groups, execs };
+  // A pipeline feeds the command it points at. When that command opens a group, every member of the
+  // group inherits the pipe, so mark them too. A group that starts before the piping command is
+  // inside it, so its other members keep their own stdin. A group that sends its own stdin to a
+  // closed descriptor or the null device reads no script from the pipe.
+  for (const [index, command] of commands.entries()) {
+    const target = command.pipeTarget;
+
+    if (target === undefined) {
+      continue;
+    }
+
+    const fedGroup = groups.find(
+      (group) => group.start > index && group.start <= target && target < group.closingIndex,
+    );
+
+    if (fedGroup === undefined) {
+      pipedInputs.add(target);
+
+      continue;
+    }
+
+    if (readsNoScriptFromPipe(fedGroup.closing)) {
+      continue;
+    }
+
+    for (let member = fedGroup.start; member < fedGroup.closingIndex; member += 1) {
+      pipedInputs.add(member);
+    }
+  }
+
+  return { commands, inherited, from, enclosingByIndex: new Map(), groups, execs, pipedInputs };
 };
 
 // The cache key includes the pipe target, because a caller that passes another target for the same
@@ -341,16 +394,6 @@ const stdoutTargetOf = (scope: CompoundScope, index: number): StreamTarget => {
   return targetOf(streamsOf(command, enclosingOf(scope, index)), 1);
 };
 
-// A stream ends in a target that discards it, so an element that redirects its stdout there cannot
-// pass the stream on.
-const discardsStream = (target: StreamTarget | undefined): boolean => {
-  if (target?.kind === 'closed') {
-    return true;
-  }
-
-  return target?.kind === 'file' && isDevNull(target.path);
-};
-
 // A command in a pipeline writes to the next element. The element that leaves the pipeline decides
 // where the merged stream goes, and an element that discards its own stdout ends the chain. A middle
 // element that redirects its stdout may still read the stream it receives, so neither its own target
@@ -382,7 +425,7 @@ export const pipelineStdout = (scope: CompoundScope, index: number): StreamTarge
     if (changesStdout) {
       const elementStdout = stdoutTargetOf(scope, target);
 
-      return discardsStream(elementStdout) ? elementStdout : unknownTarget;
+      return discardsTarget(elementStdout) ? elementStdout : unknownTarget;
     }
 
     target = next;

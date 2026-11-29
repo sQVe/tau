@@ -3,6 +3,7 @@ import {
   scriptFileReason,
   unparseableReason,
   unreadableReason,
+  unreadableStdinReason,
   unverifiableReason,
 } from '../src/extensions/bashGuard/detachedOutputDecision.js';
 import { isRecord, text } from '../src/schema/schema.js';
@@ -28,6 +29,7 @@ export const blockedOutputReason = (value: unknown): string | undefined => {
   const guardReasons = new Set([
     blockReason,
     unreadableReason,
+    unreadableStdinReason,
     unparseableReason,
     scriptFileReason,
     unverifiableReason,

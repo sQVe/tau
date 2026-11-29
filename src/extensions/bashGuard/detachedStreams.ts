@@ -65,12 +65,15 @@ export const showsStderr = (streams: Streams): boolean => {
   return stderr.kind === 'terminal' || writesVisibleFile;
 };
 
-export const discardsStderr = (streams: Streams): boolean => {
-  const stderr = targetOf(streams, 2);
-  const writesDevNull = stderr.kind === 'file' && isDevNull(stderr.path);
+export const discardsTarget = (target: StreamTarget | undefined): boolean => {
+  if (target?.kind === 'closed') {
+    return true;
+  }
 
-  return stderr.kind === 'closed' || writesDevNull;
+  return target?.kind === 'file' && isDevNull(target.path);
 };
+
+export const discardsStderr = (streams: Streams): boolean => discardsTarget(targetOf(streams, 2));
 
 const fileTarget = (path: string): StreamTarget => ({ kind: 'file', path });
 

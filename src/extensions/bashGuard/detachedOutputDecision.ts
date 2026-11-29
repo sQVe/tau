@@ -1,5 +1,5 @@
 import { parseShell } from '../../shell/shell.js';
-import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
+import type { ShellCommand, ShellInput, ShellRedirection } from '../../shell/shell.js';
 import { shellNameOf, shellScriptOf } from '../../shell/shellScript.js';
 import {
   detachesProcess,
@@ -36,7 +36,13 @@ export type DetachedOutputDecision = BlockedDetachedOutput | undefined;
 
 // Whether a reader sees a compound's failure, whether a command inside it throws stderr away, and
 // whether the command's own redirection does.
-type Uninspectable = 'none' | 'unparseable' | 'depth' | 'unreadable' | 'unreadableFile';
+type Uninspectable =
+  | 'none'
+  | 'unparseable'
+  | 'depth'
+  | 'unreadable'
+  | 'unreadableStdin'
+  | 'unreadableFile';
 
 interface CompoundFacts {
   readonly shows: boolean;
@@ -47,50 +53,44 @@ interface CompoundFacts {
 }
 
 type CompoundFactsOf = (scope: CompoundScope, index: number, depth: number) => CompoundFacts;
-type HiddenFailure = 'hidden' | 'unreadable' | 'unreadableFile' | 'unparseable' | 'unverifiable';
+
+type HiddenFailure =
+  | 'hidden'
+  | 'unreadable'
+  | 'unreadableStdin'
+  | 'unreadableFile'
+  | 'unparseable'
+  | 'unverifiable';
 
 type CommandScript =
   | { readonly kind: 'none' }
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'unreadable' }
+  | { readonly kind: 'unreadableStdin' }
   | { readonly kind: 'file' };
+
+type StdinInput = ShellInput & { readonly kind: Exclude<ShellInput['kind'], 'duplicate'> };
+
+type StdinSlot =
+  | { readonly kind: 'input'; readonly input: StdinInput; readonly index: number }
+  | { readonly kind: 'closed' }
+  | { readonly kind: 'unknown' };
 
 const maximumDepth = 4;
 
-const noFacts: CompoundFacts = {
+const factsFor = (uninspectable: Uninspectable): CompoundFacts => ({
   shows: false,
   discards: false,
   ownDiscards: false,
-  uninspectable: 'none',
-};
+  uninspectable,
+});
 
-const unparseableFacts: CompoundFacts = {
-  shows: false,
-  discards: false,
-  ownDiscards: false,
-  uninspectable: 'unparseable',
-};
-
-const depthFacts: CompoundFacts = {
-  shows: false,
-  discards: false,
-  ownDiscards: false,
-  uninspectable: 'depth',
-};
-
-const unreadableFacts: CompoundFacts = {
-  shows: false,
-  discards: false,
-  ownDiscards: false,
-  uninspectable: 'unreadable',
-};
-
-const unreadableFileFacts: CompoundFacts = {
-  shows: false,
-  discards: false,
-  ownDiscards: false,
-  uninspectable: 'unreadableFile',
-};
+const noFacts = factsFor('none');
+const unparseableFacts = factsFor('unparseable');
+const depthFacts = factsFor('depth');
+const unreadableFacts = factsFor('unreadable');
+const unreadableStdinFacts = factsFor('unreadableStdin');
+const unreadableFileFacts = factsFor('unreadableFile');
 
 // A compound reports its last command's exit status, so its last member with arguments decides
 // whether a reader sees the failure. An earlier member's stderr is not judged, because a detached
@@ -152,51 +152,87 @@ const scriptFacts = (
   return membersFacts(factsOf, scope, undefined, depth);
 };
 
-// Bash reads a zero-padded descriptor as its number, so `00` also feeds stdin.
-const namesStdin = (descriptor: string | undefined): boolean =>
-  descriptor === undefined || Number(descriptor) === 0;
-
 // A shell reads its script from the last redirection that feeds descriptor 0 when no `-c` word names
 // one. Bash uses the last redirection, and a script file it reads from stdin is as unreadable as a
-// file operand. A duplicate descriptor can carry a script the guard cannot read.
-const stdinScriptOf = (command: ShellCommand): CommandScript => {
+// file operand. A duplicate descriptor copies what its target named at that point in the list.
+const isStdinInput = (input: ShellInput): input is StdinInput => input.kind !== 'duplicate';
+
+const stdinSlotOf = (inputs: readonly ShellInput[]): StdinSlot | undefined => {
+  const open = new Map<number, StdinSlot>();
+  let stdin: StdinSlot | undefined;
+
+  for (const [index, input] of inputs.entries()) {
+    const descriptor = Number(input.descriptor ?? 0);
+    let slot: StdinSlot;
+
+    if (isStdinInput(input)) {
+      slot = { kind: 'input', input, index };
+    } else if (input.target === '-') {
+      slot = { kind: 'closed' };
+    } else if (!isDescriptor(input.target)) {
+      slot = { kind: 'unknown' };
+    } else {
+      slot = open.get(Number(input.target)) ?? { kind: 'unknown' };
+    }
+
+    open.set(descriptor, slot);
+
+    if (descriptor === 0) {
+      stdin = slot;
+    }
+  }
+
+  return stdin;
+};
+
+// A heredoc body reaches its command in source order, so the body at the same position as the
+// heredoc redirection feeds standard input.
+const heredocBodyFor = (command: ShellCommand, index: number): string | undefined => {
+  const position = command.inputs
+    .slice(0, index + 1)
+    .filter((input) => input.kind === 'heredoc').length;
+
+  return command.heredocs[position - 1]?.body;
+};
+
+const stdinScriptOf = (command: ShellCommand, pipedStdin: boolean): CommandScript => {
   if (shellNameOf(command.arguments) === undefined) {
     return { kind: 'none' };
   }
 
-  let script: CommandScript = { kind: 'none' };
-  let heredocIndex = 0;
+  const slot = stdinSlotOf(command.inputs);
 
-  for (const input of command.inputs) {
-    if (input.kind === 'heredoc') {
-      const body = command.heredocs[heredocIndex]?.body;
-
-      heredocIndex += 1;
-
-      if (namesStdin(input.descriptor)) {
-        script = body === undefined ? { kind: 'unreadable' } : { kind: 'script', script: body };
-      }
-
-      continue;
-    }
-
-    if (!namesStdin(input.descriptor)) {
-      continue;
-    }
-
-    if (input.kind === 'hereString') {
-      script = { kind: 'script', script: input.target };
-    } else if (input.kind === 'file') {
-      script = isDevNull(input.target) ? { kind: 'none' } : { kind: 'file' };
-    } else {
-      script = { kind: 'unreadable' };
-    }
+  if (slot === undefined) {
+    return pipedStdin ? { kind: 'unreadableStdin' } : { kind: 'none' };
   }
 
-  return script;
+  if (slot.kind === 'closed') {
+    return { kind: 'none' };
+  }
+
+  if (slot.kind === 'unknown') {
+    return { kind: 'unreadableStdin' };
+  }
+
+  const { input, index } = slot;
+
+  switch (input.kind) {
+    case 'heredoc': {
+      const body = heredocBodyFor(command, index);
+
+      return body === undefined ? { kind: 'unreadableStdin' } : { kind: 'script', script: body };
+    }
+
+    case 'hereString':
+      return { kind: 'script', script: input.target };
+    case 'file':
+      return isDevNull(input.target) ? { kind: 'none' } : { kind: 'file' };
+    default:
+      return input.kind satisfies never;
+  }
 };
 
-const commandScriptOf = (command: ShellCommand): CommandScript => {
+const commandScriptOf = (command: ShellCommand, pipedStdin: boolean): CommandScript => {
   const shellScript = shellScriptOf(command.arguments);
 
   if (shellScript.kind === 'unreadable') {
@@ -209,7 +245,7 @@ const commandScriptOf = (command: ShellCommand): CommandScript => {
 
   return shellScript.kind === 'script'
     ? { kind: 'script', script: shellScript.script }
-    : stdinScriptOf(command);
+    : stdinScriptOf(command, pipedStdin);
 };
 
 const uninspectableFailure = (kind: Uninspectable): HiddenFailure | undefined => {
@@ -219,6 +255,10 @@ const uninspectableFailure = (kind: Uninspectable): HiddenFailure | undefined =>
 
   if (kind === 'unreadable') {
     return 'unreadable';
+  }
+
+  if (kind === 'unreadableStdin') {
+    return 'unreadableStdin';
   }
 
   if (kind === 'unreadableFile') {
@@ -249,10 +289,14 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
   const enclosing = enclosingOf(scope, index, pipeStdout);
   const own = streamsOf(command, enclosing);
   const ownDiscards = command.redirections.length > 0 && discardsStderr(own);
-  const script = commandScriptOf(command);
+  const script = commandScriptOf(command, scope.pipedInputs.has(index));
 
   if (script.kind === 'unreadable') {
     return unreadableFacts;
+  }
+
+  if (script.kind === 'unreadableStdin') {
+    return unreadableStdinFacts;
   }
 
   if (script.kind === 'file') {
@@ -290,6 +334,18 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
 const insideBackgroundedGroup = (commands: readonly ShellCommand[], index: number): boolean =>
   innermostGroupOf(commands, index)?.closing.background === true;
 
+const unreadableScriptFailure = (script: CommandScript): HiddenFailure | undefined => {
+  if (script.kind === 'unreadable') {
+    return 'unreadable';
+  }
+
+  if (script.kind === 'unreadableStdin') {
+    return 'unreadableStdin';
+  }
+
+  return script.kind === 'file' ? 'unreadableFile' : undefined;
+};
+
 const hidesFailure = (
   scope: CompoundScope,
   index: number,
@@ -310,14 +366,11 @@ const hidesFailure = (
 
   const pipeStdout = pipelineStdout(scope, index);
   const own = streamsOf(command, enclosingOf(scope, index, pipeStdout));
-  const script = commandScriptOf(command);
+  const script = commandScriptOf(command, scope.pipedInputs.has(index));
+  const scriptFailure = unreadableScriptFailure(script);
 
-  if (script.kind === 'unreadable') {
-    return 'unreadable';
-  }
-
-  if (script.kind === 'file') {
-    return 'unreadableFile';
+  if (scriptFailure !== undefined) {
+    return scriptFailure;
   }
 
   const hasNestedCommand = script.kind === 'script' || command.group !== undefined;
@@ -384,17 +437,14 @@ const nestedScriptFailure = (
     return undefined;
   }
 
-  const script = commandScriptOf(command);
+  const script = commandScriptOf(command, scope.pipedInputs.has(index));
+  const scriptFailure = unreadableScriptFailure(script);
 
-  if (script.kind === 'unreadable') {
-    return 'unreadable';
+  if (scriptFailure !== undefined) {
+    return scriptFailure;
   }
 
-  if (script.kind === 'file') {
-    return 'unreadableFile';
-  }
-
-  if (script.kind === 'none') {
+  if (script.kind !== 'script') {
     return undefined;
   }
 
@@ -468,6 +518,9 @@ export const unparseableReason =
 export const unreadableReason =
   'This bash command has an `env -S` value that depends on the environment, so the guard cannot tell whether it hides a failure. Write the value out in full, or write its output to a log file such as `> /tmp/<name>.log 2>&1` and read it before reporting the effect.';
 
+export const unreadableStdinReason =
+  'This bash command runs a shell whose script comes from a standard input the guard cannot read, so a hidden failure cannot be ruled out. Pass the script with `-c` instead; a log file does not clear this block.';
+
 export const scriptFileReason =
   'This bash command runs a shell script file that the guard cannot inspect, so a hidden failure cannot be ruled out. Read the script and run its commands in this bash command instead; a log file does not clear this block.';
 
@@ -509,6 +562,7 @@ export const decideDetachedOutput = (facts: DetachedOutputFacts): DetachedOutput
 
   const reasons: Readonly<Record<Exclude<HiddenFailure, 'hidden'>, string>> = {
     unreadable: unreadableReason,
+    unreadableStdin: unreadableStdinReason,
     unreadableFile: scriptFileReason,
     unparseable: unparseableReason,
     unverifiable: unverifiableReason,
