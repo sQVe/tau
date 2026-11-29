@@ -2,5 +2,5 @@
 'tau': patch
 ---
 
-Report an architect open launch failure as the caller's cancellation only when the error is a
-recognized cancellation.
+Route the architect open's launch failure through the shared helper that owns the
+recognized-cancellation rule. The comment above the readback branch now states that rule.
