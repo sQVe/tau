@@ -42,6 +42,110 @@ describe('detachesProcess', () => {
   it('does not read a -f after the command setsid runs as a fork option', () => {
     expect(detachesProcess(['setsid', 'cmd', '-f'])).toBe(false);
   });
+
+  it.each<{ name: string; words: readonly string[]; detached: boolean }>([
+    {
+      name: 'a setsid short wait after fork',
+      words: ['setsid', '-f', '-w', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid short wait before fork',
+      words: ['setsid', '-w', '-f', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid long wait before a short fork',
+      words: ['setsid', '--wait', '-f', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid long wait after a long fork',
+      words: ['setsid', '--fork', '--wait', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid long wait after a short fork',
+      words: ['setsid', '-f', '--wait', 'cmd'],
+      detached: false,
+    },
+    { name: 'a setsid fork and wait cluster', words: ['setsid', '-fw', 'cmd'], detached: false },
+    { name: 'a setsid wait and fork cluster', words: ['setsid', '-wf', 'cmd'], detached: false },
+    {
+      name: 'a setsid ctty fork and wait cluster',
+      words: ['setsid', '-cfw', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid wait between ctty and fork',
+      words: ['setsid', '-c', '-w', '-f', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid one-letter wait prefix',
+      words: ['setsid', '-f', '--w', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid two-letter wait prefix',
+      words: ['setsid', '-f', '--wa', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid three-letter wait prefix',
+      words: ['setsid', '-f', '--wai', 'cmd'],
+      detached: false,
+    },
+    { name: 'a setsid wait without fork', words: ['setsid', '-w', 'cmd'], detached: false },
+    { name: 'a setsid ctty without fork', words: ['setsid', '--ctty', 'cmd'], detached: false },
+    {
+      name: 'a setsid fork and wait behind an env split value',
+      words: ['env', '-S', 'setsid -f -w cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid fork with a wait after its command',
+      words: ['setsid', '-f', 'cmd', '-w'],
+      detached: true,
+    },
+    {
+      name: 'a setsid fork with a wait after the option end',
+      words: ['setsid', '-f', '--', 'cmd', '-w'],
+      detached: true,
+    },
+    {
+      name: 'a setsid wait cluster with an unknown letter',
+      words: ['setsid', '-fwx', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a setsid fork with an unknown wait cluster',
+      words: ['setsid', '-f', '-sw', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a setsid fork with a wait value',
+      words: ['setsid', '-f', '--wait=x', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a setsid fork with a word longer than wait',
+      words: ['setsid', '-f', '--waitx', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a waiting setsid around a forking setsid',
+      words: ['setsid', '-w', 'setsid', '-f', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a forking setsid around a waiting setsid',
+      words: ['setsid', '-f', 'setsid', '-w', 'cmd'],
+      detached: true,
+    },
+  ])('$name', ({ words, detached }) => {
+    expect(detachesProcess(words)).toBe(detached);
+  });
 });
 
 describe('commandWords', () => {

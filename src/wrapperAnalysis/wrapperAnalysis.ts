@@ -432,8 +432,23 @@ export const withEnvSplitStrings = (words: readonly string[]): ExpandedWords => 
   }
 };
 
-// `setsid -f` always forks and exits, so the command it starts is detached even without a `&`.
+// `setsid -f` forks and exits at once, so the command it starts is detached even without a `&`.
+// A wait flag makes setsid wait for that command and return its exit status instead.
 const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
+
+// getopt_long accepts any unique prefix of `--wait`. setsid rejects a short cluster with a letter
+// outside its run flags, so such a cluster never makes it wait.
+const setsidWaitLongOption = /^--w(?:a|ai|ait)?$/u;
+const setsidWaitShortOption = /^-[cfw]*w[cfw]*$/u;
+
+const isSetsidForkOption = (option: string): boolean =>
+  option === '--fork' || setsidForkOption.test(option);
+
+const isSetsidWaitOption = (option: string): boolean =>
+  setsidWaitLongOption.test(option) || setsidWaitShortOption.test(option);
+
+const setsidDetaches = (options: readonly string[]): boolean =>
+  options.some(isSetsidForkOption) && !options.some(isSetsidWaitOption);
 
 export const detachesProcess = (words: readonly string[]): boolean => {
   const expanded = withEnvSplitStrings(words);
@@ -445,10 +460,9 @@ export const detachesProcess = (words: readonly string[]): boolean => {
     }
 
     const afterOptions = optionEnd(expanded.words, index + 1, emptyOptionValues);
+    const options = expanded.words.slice(index + 1, afterOptions);
 
-    return expanded.words
-      .slice(index + 1, afterOptions)
-      .some((option) => option === '--fork' || setsidForkOption.test(option));
+    return setsidDetaches(options);
   });
 
   if (detaches) {
