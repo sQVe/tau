@@ -12,6 +12,9 @@ import { createFullCheckTool } from './tool.js';
 
 type ToolKind = 'full_check' | 'mutation_check';
 
+// Each full check test starts about 70 Git and Node processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const toolKinds: { name: ToolKind }[] = [{ name: 'full_check' }, { name: 'mutation_check' }];
 
 const passReport = { version: 1, mode: 'changed', status: 'pass', survivors: [], unmutated: [] };
@@ -158,9 +161,9 @@ it.each(toolKinds)(
 
     await vi.waitFor(
       () => {
-        expect(existsSync(started)).toBe(true);
+        expect(existsSync(started), "the holding full check's start file exists").toBe(true);
       },
-      { timeout: 5000 },
+      { timeout: 20_000 },
     );
 
     const updates: string[] = [];
@@ -174,9 +177,12 @@ it.each(toolKinds)(
 
     await vi.waitFor(
       () => {
-        expect(reusedResult !== undefined || updates.length > 0).toBe(true);
+        expect(
+          reusedResult !== undefined || updates.length > 0,
+          'the reusing full check finishes or reports its wait',
+        ).toBe(true);
       },
-      { timeout: 5000 },
+      { timeout: 20_000 },
     );
 
     expect(reusedResult).toBeDefined();
@@ -211,9 +217,9 @@ it.each(toolKinds)(
 
     await vi.waitFor(
       () => {
-        expect(existsSync(started)).toBe(true);
+        expect(existsSync(started), "the holding full check's start file exists").toBe(true);
       },
-      { timeout: 5000 },
+      { timeout: 20_000 },
     );
 
     const updates: string[] = [];
@@ -226,9 +232,9 @@ it.each(toolKinds)(
 
     await vi.waitFor(
       () => {
-        expect(updates).toHaveLength(1);
+        expect(updates, 'the waiting full check reports one update').toHaveLength(1);
       },
-      { timeout: 5000 },
+      { timeout: 20_000 },
     );
 
     expect(await state.runCount()).toBe(0);
@@ -259,9 +265,9 @@ it.each(toolKinds)(
 
     await vi.waitFor(
       async () => {
-        expect(await state.runCount()).toBe(1);
+        expect(await state.runCount(), 'the first full check starts its command').toBe(1);
       },
-      { timeout: 5000 },
+      { timeout: 20_000 },
     );
 
     const updates: string[] = [];
@@ -274,9 +280,9 @@ it.each(toolKinds)(
 
     await vi.waitFor(
       () => {
-        expect(updates).toHaveLength(1);
+        expect(updates, 'the second full check reports its wait').toHaveLength(1);
       },
-      { timeout: 5000 },
+      { timeout: 20_000 },
     );
 
     await writeFile(state.gate, '');

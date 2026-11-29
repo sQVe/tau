@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import { noUiContext } from '../../../tests/toolContext.js';
@@ -9,6 +9,9 @@ import { createStackCheckout } from './fixtures/checkout.js';
 import { createStackFake } from './fixtures/stackFake.js';
 import { createStackTool } from './tool.js';
 import type { StackInput } from './tool.js';
+
+// Each history test starts about 39 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const containing = (text: string): unknown => expect.stringContaining(text);
 

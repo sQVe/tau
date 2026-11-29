@@ -35,6 +35,11 @@ Tau narrows the shared rules:
 - Pi sessions and real `hc` run only in `tests/*.integration.test.ts`. This sets where the
   integration tests of ADR 0005 live.
 - Split a test file over 1,000 lines in the pull request that splits its owner.
+- The default 5 s test budget is for in-process tests. A file whose tests start real processes sets
+  `testTimeout` and `hookTimeout` together, once, with `vi.setConfig`, and a comment names the work
+  each test starts. An inner wait sets a deadline below that budget and asserts with a message that
+  names its condition. Change a budget only with a measured change in the work, and never cite an
+  ADR or a ticket in a code comment.
 
 ## Consequences
 
