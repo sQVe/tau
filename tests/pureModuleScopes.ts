@@ -74,7 +74,6 @@ export interface ScopeFacts {
   enterFunction: (node: FunctionNode) => void;
   enterList: (node: StatementList) => void;
   enterLoop: (node: ForInStatement | ForOfStatement) => void;
-  enterStatement: () => void;
   exit: () => void;
   exitConditional: () => void;
   exitList: () => void;
@@ -333,7 +332,6 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   'DoWhileStatement:exit': facts.exitConditional,
   'CallExpression:exit': facts.callExpression,
   'ExpressionStatement:exit': facts.callStatement,
-  ExpressionStatement: facts.enterStatement,
   ForInStatement: facts.enterLoop,
   'ForInStatement:exit': facts.exitLoop,
   ForOfStatement: facts.enterLoop,
@@ -1012,7 +1010,27 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effects.get(variable);
   };
 
-  const applyEffect = (
+  // A call that is not a call statement clears nothing, so every value its function may write only
+  // adds a possible global.
+  const addEffectValues = (effect: FunctionEffect): void => {
+    for (const [target, path] of effect.definite) {
+      addPossible(target, path);
+    }
+
+    for (const [target, path] of effect.settled) {
+      addPossible(target, path);
+    }
+
+    for (const [target, globals] of effect.possible) {
+      for (const path of globals) {
+        addPossible(target, path);
+      }
+    }
+  };
+
+  // A call statement runs its function's writes. Only a statement that runs unconditionally makes
+  // them definite, and only an awaited call completes a write that ran after the function suspended.
+  const applyStatementEffect = (
     effect: FunctionEffect,
     definite: boolean,
     settled: boolean,
@@ -1070,18 +1088,13 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return value.type === 'CallExpression' ? { awaited, call: value } : undefined;
   };
 
-  // A statement's own await suspends the frame only after the call runs, so the effect keeps the
-  // suspension state the frame had when the statement started.
-  const statementSuspension: boolean[] = [];
-
-  const enterStatement = (): void => {
-    statementSuspension.push(currentFrame().suspended);
-  };
+  // A call's suspension is the frame's state when the callee starts: its arguments have run, and the
+  // statement's own await has not suspended the frame yet.
+  const callSuspension = new Map<CallExpression, boolean>();
 
   // A call runs its function's writes. Only a call statement that runs unconditionally makes them
   // definite; any other call can add a global value and clears nothing.
   const callStatement = (node: ExpressionStatement): void => {
-    const suspended = statementSuspension.pop() ?? currentFrame().suspended;
     const statement = calledByStatement(node);
 
     if (statement === undefined) {
@@ -1095,15 +1108,18 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
 
     const definite = conditionalDepth === 0;
+    const suspended = callSuspension.get(statement.call) ?? currentFrame().suspended;
 
-    applyEffect(effect, definite, definite && statement.awaited, suspended, node.start);
+    applyStatementEffect(effect, definite, definite && statement.awaited, suspended, node.start);
   };
 
   const callExpression = (node: CallExpression): void => {
+    callSuspension.set(node, currentFrame().suspended);
+
     const effect = effectOfCall(node);
 
     if (effect !== undefined) {
-      applyEffect(effect, false, false, currentFrame().suspended, node.start);
+      addEffectValues(effect);
     }
   };
 
@@ -1118,7 +1134,6 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     enterFunction,
     enterList,
     enterLoop,
-    enterStatement,
     exit,
     exitConditional,
     exitList,
