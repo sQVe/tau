@@ -79,8 +79,8 @@ when you stop. Follow explicit user instructions and repository conventions over
   `hc wait <terminal>` shows. A message sent while the dialog is open can arrive without starting
   the architect's turn.
 - As lead, never stop the architect to deliver an answer.
-- As lead, reopen the architect with `architect` `open` and the answer in its `request` only when no
-  architect runs. `open` on a running architect returns its terminal and delivers nothing.
+- As lead, reopen the architect with `architect` `open` and the answer in its `request` only when it
+  is not running. A running one returns its terminal and `delivered: false` with `next`.
 - As manager, when the user corrects you, fix the mistake, save it with `improvement` `record`, and
   propose a rule or check for the user to approve.
 - As manager, do the work you can do instead of handing it back to the user. Make the tracker status
