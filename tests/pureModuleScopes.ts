@@ -1,52 +1,34 @@
+import { DefinitionType, ScopeType, analyze } from '@typescript-eslint/scope-manager';
+import type { Reference, Scope, Variable } from '@typescript-eslint/scope-manager';
 import type {
-  ArrowFunctionExpression,
+  BindingIdentifier,
   BindingPattern,
   BindingRestElement,
-  BlockStatement,
   Expression,
-  Function,
+  ForOfStatement,
+  IdentifierReference,
   MemberExpression,
   ParamPattern,
   Program,
   PropertyKey,
-  Statement,
   TSParameterProperty,
   VariableDeclaration,
+  VariableDeclarator,
 } from 'oxc-parser';
 
 type BindingKind = 'escaping' | 'function' | 'local';
 
-interface Binding extends DeclaredBinding {
-  depth: number;
-}
+export type Identifier = BindingIdentifier | IdentifierReference;
 
-interface DeclaredBinding {
-  globalPath: string | undefined;
-  kind: BindingKind;
-}
-
-interface BindingScope {
-  bindings: Map<string, Binding>;
-  deferred: boolean;
-  functionScope: boolean;
-  // A path an assignment gave an outer binding inside this scope, which ends with the scope.
-  overrides: Map<Binding, string | undefined>;
-}
-
-interface WrappedExpression {
-  readonly expression: Expression;
-}
-
-export interface BindingScopes {
-  declare: (name: string, kind: BindingKind) => void;
-  declareBinding: (name: string, binding: DeclaredBinding, functionScope: boolean) => void;
-  enter: (functionScope: boolean, deferred?: boolean) => void;
+export interface ScopeFacts {
+  declare: (declaration: VariableDeclaration) => void;
+  declareLoop: (node: ForOfStatement) => void;
+  enterFunction: () => void;
   exit: () => void;
-  globalPathOf: (name: string) => string | undefined;
-  kindOf: (name: string) => BindingKind | undefined;
-  setGlobalPath: (name: string, globalPath: string | undefined) => void;
-  setLoopIterable: (node: Expression | null) => void;
-  takeLoopIterable: () => Expression | null;
+  globalPathOf: (node: Identifier) => string | undefined;
+  kindOf: (node: Identifier) => BindingKind | undefined;
+  pathOfValue: (node: Expression | null) => string | undefined;
+  setGlobalPath: (node: Identifier, path: string | undefined) => void;
 }
 
 // Reads `Date.now`, `Date['now']`, and `Date[`now`]` alike.
@@ -78,10 +60,10 @@ const propertyPath = (path: string | undefined, key: string): string | undefined
 const patternBindingPaths = (
   pattern: BindingPattern | BindingRestElement | ParamPattern | TSParameterProperty,
   path: string | undefined,
-): { name: string; path: string | undefined }[] => {
+): { identifier: Identifier; path: string | undefined }[] => {
   switch (pattern.type) {
     case 'Identifier':
-      return [{ name: pattern.name, path }];
+      return [{ identifier: pattern, path }];
     case 'ObjectPattern':
       return pattern.properties.flatMap((property) => {
         if (property.type === 'RestElement') {
@@ -112,167 +94,6 @@ const patternBindingPaths = (
   }
 };
 
-const bindingNames = (
-  pattern: BindingPattern | BindingRestElement | ParamPattern | TSParameterProperty,
-): string[] => patternBindingPaths(pattern, undefined).map((binding) => binding.name);
-
-export const importedBindings = (program: Program): Set<string> =>
-  new Set(
-    program.body.flatMap((node) => {
-      if (node.type !== 'ImportDeclaration') {
-        return [];
-      }
-
-      return node.specifiers.map((specifier) => specifier.local.name);
-    }),
-  );
-
-export const createBindingScopes = (): BindingScopes => {
-  const scopes: BindingScope[] = [
-    { bindings: new Map(), deferred: false, functionScope: true, overrides: new Map() },
-  ];
-
-  let functionDepth = 0;
-  let loopIterable: Expression | null = null;
-
-  const currentScope = (): BindingScope => {
-    const scope = scopes.at(-1);
-
-    if (scope === undefined) {
-      throw new Error('the binding scope stack is empty');
-    }
-
-    return scope;
-  };
-
-  const nearestFunctionScope = (): BindingScope => {
-    const scope = scopes.findLast((candidate) => candidate.functionScope);
-
-    if (scope === undefined) {
-      throw new Error('a var has no enclosing function scope');
-    }
-
-    return scope;
-  };
-
-  const nearestDeferredScope = (): BindingScope => {
-    const scope = scopes.findLast((candidate) => candidate.deferred);
-
-    if (scope === undefined) {
-      throw new Error('an assignment has no enclosing function scope');
-    }
-
-    return scope;
-  };
-
-  const declareBinding = (name: string, binding: DeclaredBinding, functionScope: boolean): void => {
-    const scope = functionScope ? nearestFunctionScope() : currentScope();
-
-    scope.bindings.set(name, { ...binding, depth: functionDepth });
-  };
-
-  const declare = (name: string, kind: BindingKind): void => {
-    declareBinding(name, { globalPath: undefined, kind }, false);
-  };
-
-  // A scope that runs later, such as a function body, cannot change the value a binding holds now,
-  // unlike a block that runs in place.
-  const enter = (functionScope: boolean, deferred = functionScope): void => {
-    scopes.push({ bindings: new Map(), deferred, functionScope, overrides: new Map() });
-
-    if (deferred) {
-      functionDepth += 1;
-    }
-  };
-
-  const exit = (): void => {
-    if (scopes.length === 1) {
-      throw new Error('the binding scope stack would empty');
-    }
-
-    const scope = scopes.pop();
-
-    if (scope?.deferred === true) {
-      functionDepth -= 1;
-    }
-  };
-
-  // The innermost binding wins, so a local that shadows an import or a parameter does not escape.
-  const bindingOf = (name: string): Binding | undefined => {
-    for (const scope of scopes.toReversed()) {
-      const binding = scope.bindings.get(name);
-
-      if (binding !== undefined) {
-        return binding;
-      }
-    }
-
-    return undefined;
-  };
-
-  const kindOf = (name: string): BindingKind | undefined => bindingOf(name)?.kind;
-
-  const globalPathOf = (name: string): string | undefined => {
-    const binding = bindingOf(name);
-
-    if (binding === undefined) {
-      return undefined;
-    }
-
-    for (const scope of scopes.toReversed()) {
-      if (scope.overrides.has(binding)) {
-        return scope.overrides.get(binding);
-      }
-    }
-
-    return binding.globalPath;
-  };
-
-  // A function that runs later, or never, cannot change the value a binding holds now. Its own
-  // assignment still holds for a read inside it, so the path ends with the function.
-  const setGlobalPath = (name: string, globalPath: string | undefined): void => {
-    const binding = bindingOf(name);
-
-    if (binding === undefined) {
-      return;
-    }
-
-    if (binding.depth === functionDepth) {
-      binding.globalPath = globalPath;
-
-      return;
-    }
-
-    nearestDeferredScope().overrides.set(binding, globalPath);
-  };
-
-  // A `for...of`/`for...in` head declares its binding from the iterable, so the kind is set just
-  // before the head's declaration is read.
-  const setLoopIterable = (node: Expression | null): void => {
-    loopIterable = node;
-  };
-
-  const takeLoopIterable = (): Expression | null => {
-    const node = loopIterable;
-
-    loopIterable = null;
-
-    return node;
-  };
-
-  return {
-    declare,
-    declareBinding,
-    enter,
-    exit,
-    globalPathOf,
-    kindOf,
-    setGlobalPath,
-    setLoopIterable,
-    takeLoopIterable,
-  };
-};
-
 // A TypeScript-only wrapper is erased at compile time, so it does not change the value's kind.
 const wrapperTypes = new Set([
   'ParenthesizedExpression',
@@ -282,7 +103,7 @@ const wrapperTypes = new Set([
   'TSNonNullExpression',
 ]);
 
-const isWrappedExpression = (node: Expression): node is Expression & WrappedExpression =>
+const isWrappedExpression = (node: Expression): node is Expression & { expression: Expression } =>
   wrapperTypes.has(node.type);
 
 export const unwrapExpression = (node: Expression): Expression =>
@@ -302,54 +123,14 @@ const isFunctionExpression = (node: Expression | null): boolean => {
   );
 };
 
-// The declaration a statement carries, whether or not it is exported.
-const declaredStatement = (statement: Statement) => {
-  const isExport =
-    statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration';
+const rootIdentifier = (node: Expression): Identifier | undefined => {
+  const value = unwrapExpression(node);
 
-  return isExport ? statement.declaration : statement;
-};
-
-// A function or class declaration is hoisted to the top of its scope for this rule, so a later
-// assignment still sees it. The rule is call-agnostic, so it does not model the class TDZ.
-const declarationNames = (statements: readonly Statement[]): string[] =>
-  statements.flatMap((statement) => {
-    const declaration = declaredStatement(statement);
-
-    const isNamedDeclaration =
-      declaration?.type === 'FunctionDeclaration' || declaration?.type === 'ClassDeclaration';
-
-    if (isNamedDeclaration && declaration.id !== null) {
-      return [declaration.id.name];
-    }
-
-    return [];
-  });
-
-// A function-valued variable is also known at scope entry, so a closure declared before it still
-// reports the escape.
-const variableFunctionNames = (statements: readonly Statement[]): string[] =>
-  statements.flatMap((statement) => {
-    const declaration = declaredStatement(statement);
-
-    if (declaration?.type !== 'VariableDeclaration') {
-      return [];
-    }
-
-    return declaration.declarations.flatMap((declarator) =>
-      declarator.id.type === 'Identifier' && isFunctionExpression(declarator.init)
-        ? [declarator.id.name]
-        : [],
-    );
-  });
-
-export const declareFunctions = (
-  bindings: BindingScopes,
-  statements: readonly Statement[],
-): void => {
-  for (const name of [...declarationNames(statements), ...variableFunctionNames(statements)]) {
-    bindings.declare(name, 'function');
+  if (value.type === 'Identifier') {
+    return value;
   }
+
+  return value.type === 'MemberExpression' ? rootIdentifier(value.object) : undefined;
 };
 
 const globalObjects = new Set(['global', 'globalThis', 'process', 'self', 'window']);
@@ -357,75 +138,23 @@ const globalObjects = new Set(['global', 'globalThis', 'process', 'self', 'windo
 // The names that hold the global object itself, unlike `process`, which is a value on it.
 const globalObjectNames = new Set(['global', 'globalThis', 'self', 'window']);
 
-const rootName = (node: Expression): string | undefined => {
-  const value = unwrapExpression(node);
+const isShadowedName = (facts: ScopeFacts, identifier: Identifier): boolean =>
+  facts.kindOf(identifier) !== undefined && facts.globalPathOf(identifier) !== identifier.name;
 
-  if (value.type === 'Identifier') {
-    return value.name;
+const isGlobalObjectRoot = (facts: ScopeFacts, identifier: Identifier): boolean =>
+  !isShadowedName(facts, identifier) && globalObjects.has(identifier.name);
+
+export const isEscapingObject = (facts: ScopeFacts, node: MemberExpression): boolean => {
+  const identifier = rootIdentifier(node.object);
+
+  if (identifier === undefined) {
+    return false;
   }
 
-  return value.type === 'MemberExpression' ? rootName(value.object) : undefined;
+  return facts.kindOf(identifier) === 'escaping' || isGlobalObjectRoot(facts, identifier);
 };
 
-const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
-  bindings.kindOf(name) !== undefined && bindings.globalPathOf(name) !== name;
-
-const isGlobalObjectRoot = (bindings: BindingScopes, name: string | undefined): name is string =>
-  name !== undefined && !isShadowedName(bindings, name) && globalObjects.has(name);
-
-// The global object itself is the empty path, so `globalThis.process` names the path `process`.
-const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): string | undefined => {
-  if (node === null) {
-    return undefined;
-  }
-
-  const value = unwrapExpression(node);
-
-  if (value.type === 'Identifier') {
-    if (bindings.kindOf(value.name) !== undefined) {
-      return bindings.globalPathOf(value.name);
-    }
-
-    return globalObjectNames.has(value.name) ? '' : value.name;
-  }
-
-  if (value.type !== 'MemberExpression') {
-    return undefined;
-  }
-
-  const parent = globalPathOfNode(bindings, value.object);
-  const key = propertyKey(value);
-
-  if (key === undefined) {
-    return undefined;
-  }
-
-  return propertyPath(parent, key);
-};
-
-// An assignment replaces the value a binding holds, so its global path follows the right side.
-export const assignGlobalPath = (
-  bindings: BindingScopes,
-  name: string,
-  value: Expression,
-): void => {
-  bindings.setGlobalPath(name, globalPathOfNode(bindings, value));
-};
-
-export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {
-  const name = rootName(node);
-
-  return isGlobalObjectRoot(bindings, name) ? name : undefined;
-};
-
-export const isEscapingObject = (bindings: BindingScopes, node: MemberExpression): boolean => {
-  const name = rootName(node.object);
-  const escapes = name !== undefined && bindings.kindOf(name) === 'escaping';
-
-  return escapes || isGlobalObjectRoot(bindings, name);
-};
-
-export const isFunctionValue = (bindings: BindingScopes, node: Expression | null): boolean => {
+export const isFunctionValue = (facts: ScopeFacts, node: Expression | null): boolean => {
   if (node === null) {
     return false;
   }
@@ -436,68 +165,351 @@ export const isFunctionValue = (bindings: BindingScopes, node: Expression | null
 
   const value = unwrapExpression(node);
 
-  return value.type === 'Identifier' && bindings.kindOf(value.name) === 'function';
+  return value.type === 'Identifier' && facts.kindOf(value) === 'function';
 };
 
-// A plain identifier initializer carries its binding's kind, so an alias of an imported or parameter
-// object still escapes when a property of the alias is assigned. A member of an escaping object
-// carries the object's kind too, so `const api = request.api` still escapes. A TypeScript-only
-// wrapper is erased, so it does not change the kind.
-const isEscapingAlias = (bindings: BindingScopes, node: Expression | null): boolean => {
-  if (node === null) {
-    return false;
-  }
+const scopeDepth = (scope: Scope): number => {
+  let depth = 0;
 
-  const value = unwrapExpression(node);
-
-  if (value.type === 'MemberExpression') {
-    return isEscapingObject(bindings, value);
-  }
-
-  return value.type === 'Identifier' && bindings.kindOf(value.name) === 'escaping';
-};
-
-const aliasKind = (bindings: BindingScopes, node: Expression | null): BindingKind => {
-  if (isFunctionValue(bindings, node)) {
-    return 'function';
-  }
-
-  return isEscapingAlias(bindings, node) ? 'escaping' : 'local';
-};
-
-export const enterFunctionScope = (
-  bindings: BindingScopes,
-  node: Function | ArrowFunctionExpression,
-): void => {
-  bindings.enter(true);
-
-  for (const name of node.params.flatMap(bindingNames)) {
-    bindings.declare(name, 'escaping');
-  }
-};
-
-export const enterBlockScope = (bindings: BindingScopes, node: BlockStatement): void => {
-  bindings.enter(false);
-  declareFunctions(bindings, node.body);
-};
-
-export const declareVariables = (bindings: BindingScopes, node: VariableDeclaration): void => {
-  const functionScope = node.kind === 'var';
-
-  for (const declarator of node.declarations) {
-    const initializer = declarator.init ?? bindings.takeLoopIterable();
-
-    // A pattern binds properties of the initializer, such as a number from a function's `length`.
-    // Only an escaping initializer passes its kind on, so `const { api } = request` still escapes.
-    const patternKind = isEscapingAlias(bindings, initializer) ? 'escaping' : 'local';
-
-    const kind =
-      declarator.id.type === 'Identifier' ? aliasKind(bindings, initializer) : patternKind;
-
-    const path = globalPathOfNode(bindings, declarator.init);
-
-    for (const binding of patternBindingPaths(declarator.id, path)) {
-      bindings.declareBinding(binding.name, { globalPath: binding.path, kind }, functionScope);
+  for (let current: Scope | null = scope; current !== null; current = current.upper) {
+    if (current.type === ScopeType.function) {
+      depth += 1;
     }
   }
+
+  return depth;
+};
+
+// The scope manager types its nodes for the typescript-eslint AST, while oxc-parser builds the
+// same tree with its own types.
+const declaratorOf = (variable: Variable): VariableDeclarator | undefined => {
+  const definition = variable.defs[0];
+
+  return definition?.type === DefinitionType.Variable
+    ? (definition.node as unknown as VariableDeclarator)
+    : undefined;
+};
+
+const definitionKinds = new Map<DefinitionType, BindingKind>([
+  [DefinitionType.ImportBinding, 'escaping'],
+  [DefinitionType.Parameter, 'escaping'],
+  [DefinitionType.FunctionName, 'function'],
+  [DefinitionType.ClassName, 'function'],
+]);
+
+// Reads the bindings from a real scope analysis, so a form the walk does not model, such as a
+// catch parameter, a named function expression, or a hoisted `var`, still resolves to its binding.
+export const createScopeFacts = (program: Program): ScopeFacts => {
+  const manager = analyze(program as unknown as Parameters<typeof analyze>[0], {
+    lib: [],
+    sourceType: 'module',
+  });
+
+  const references = new Map<object, Reference>();
+  const declarations = new Map<object, Variable>();
+
+  for (const scope of manager.scopes) {
+    for (const reference of scope.references) {
+      references.set(reference.identifier, reference);
+    }
+
+    for (const variable of scope.variables) {
+      for (const identifier of variable.identifiers) {
+        declarations.set(identifier, variable);
+      }
+    }
+  }
+
+  const kinds = new Map<Variable, BindingKind>();
+  const pendingKinds = new Set<Variable>();
+  const loopKinds = new Map<Variable, BindingKind>();
+  const paths = new Map<Variable, string | undefined>();
+  const staticPaths = new Map<Variable, string | undefined>();
+  const pendingPaths = new Set<Variable>();
+  // The module frame first, then one frame per enclosing function. An assignment inside a function
+  // changes a binding declared outside it only until that function returns.
+  const scopes: Map<Variable, string | undefined>[] = [new Map<Variable, string | undefined>()];
+  let functionDepth = 0;
+
+  const variableOf = (node: Identifier): Variable | undefined => {
+    const reference = references.get(node);
+
+    if (reference === undefined || !reference.isValueReference) {
+      return undefined;
+    }
+
+    const resolved = reference.resolved;
+
+    if (resolved === null || resolved.scope === manager.globalScope) {
+      return undefined;
+    }
+
+    return resolved;
+  };
+
+  const valueKind = (node: Expression): BindingKind => {
+    const value = unwrapExpression(node);
+
+    if (value.type === 'Identifier') {
+      return facts.kindOf(value) ?? 'local';
+    }
+
+    if (value.type === 'MemberExpression') {
+      return isEscapingObject(facts, value) ? 'escaping' : 'local';
+    }
+
+    return isFunctionExpression(value) ? 'function' : 'local';
+  };
+
+  // A pattern binds properties of the initializer, so only an escaping initializer passes its kind
+  // on, such as `const { api } = request`.
+  const patternKind = (node: Expression): BindingKind =>
+    valueKind(node) === 'escaping' ? 'escaping' : 'local';
+
+  const declaratorKind = (variable: Variable, declarator: VariableDeclarator): BindingKind => {
+    const initializer = declarator.init;
+
+    if (initializer === null) {
+      return loopKinds.get(variable) ?? 'local';
+    }
+
+    if (declarator.id.type !== 'Identifier') {
+      return patternKind(initializer);
+    }
+
+    return valueKind(initializer);
+  };
+
+  const computeKind = (variable: Variable): BindingKind => {
+    const declarator = declaratorOf(variable);
+
+    if (declarator !== undefined) {
+      return declaratorKind(variable, declarator);
+    }
+
+    const definition = variable.defs[0];
+
+    return definition === undefined ? 'local' : (definitionKinds.get(definition.type) ?? 'local');
+  };
+
+  const kindOfVariable = (variable: Variable): BindingKind => {
+    const known = kinds.get(variable);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    if (pendingKinds.has(variable)) {
+      return 'local';
+    }
+
+    pendingKinds.add(variable);
+
+    const kind = computeKind(variable);
+
+    pendingKinds.delete(variable);
+    kinds.set(variable, kind);
+
+    return kind;
+  };
+
+  // A plain identifier initializer carries its binding's kind, so an alias of an imported or
+  // parameter object still escapes when a property of the alias is assigned. A member of an
+  // escaping object carries the object's kind too, so `const api = request.api` still escapes.
+
+  const kindOf = (node: Identifier): BindingKind | undefined => {
+    const variable = variableOf(node);
+
+    return variable === undefined ? undefined : kindOfVariable(variable);
+  };
+
+  const pathOfValue = (node: Expression | null): string | undefined => {
+    if (node === null) {
+      return undefined;
+    }
+
+    const value = unwrapExpression(node);
+
+    if (value.type === 'Identifier') {
+      if (facts.kindOf(value) !== undefined) {
+        return facts.globalPathOf(value);
+      }
+
+      return globalObjectNames.has(value.name) ? '' : value.name;
+    }
+
+    if (value.type !== 'MemberExpression') {
+      return undefined;
+    }
+
+    const parent = pathOfValue(value.object);
+    const key = propertyKey(value);
+
+    return key === undefined ? undefined : propertyPath(parent, key);
+  };
+
+  const computeStaticPath = (variable: Variable): string | undefined => {
+    const declarator = declaratorOf(variable);
+
+    if (declarator === undefined) {
+      return undefined;
+    }
+
+    const { init } = declarator;
+
+    if (init === null) {
+      return undefined;
+    }
+
+    const path = pathOfValue(init);
+
+    const binding = patternBindingPaths(declarator.id, path).find(
+      (entry) => declarations.get(entry.identifier) === variable,
+    );
+
+    return binding?.path;
+  };
+
+  const staticPathOf = (variable: Variable): string | undefined => {
+    if (staticPaths.has(variable)) {
+      return staticPaths.get(variable);
+    }
+
+    if (pendingPaths.has(variable)) {
+      return undefined;
+    }
+
+    pendingPaths.add(variable);
+
+    const path = computeStaticPath(variable);
+
+    pendingPaths.delete(variable);
+    staticPaths.set(variable, path);
+
+    return path;
+  };
+
+  const pathOfVariable = (variable: Variable): string | undefined => {
+    for (const overrides of scopes.toReversed()) {
+      if (overrides.has(variable)) {
+        return overrides.get(variable);
+      }
+    }
+
+    if (paths.has(variable)) {
+      return paths.get(variable);
+    }
+
+    return staticPathOf(variable);
+  };
+
+  // A read may come before the declaration that sets the path, such as a hoisted `var`, so the
+  // path falls back to the value the declarator starts with.
+
+  const globalPathOf = (node: Identifier): string | undefined => {
+    const variable = variableOf(node);
+
+    return variable === undefined ? undefined : pathOfVariable(variable);
+  };
+
+  const declare = (node: VariableDeclaration): void => {
+    for (const declarator of node.declarations) {
+      const path = pathOfValue(declarator.init);
+
+      for (const binding of patternBindingPaths(declarator.id, path)) {
+        const variable = declarations.get(binding.identifier);
+
+        if (variable !== undefined) {
+          paths.set(variable, binding.path);
+        }
+      }
+    }
+  };
+
+  // A `for...of` head binds each item from the iterable, so its kind follows the iterable.
+
+  const declareLoop = (node: ForOfStatement): void => {
+    if (node.left.type !== 'VariableDeclaration') {
+      return;
+    }
+
+    for (const declarator of node.left.declarations) {
+      const kind =
+        declarator.id.type === 'Identifier' ? valueKind(node.right) : patternKind(node.right);
+
+      for (const binding of patternBindingPaths(declarator.id, undefined)) {
+        const variable = declarations.get(binding.identifier);
+
+        if (variable !== undefined) {
+          loopKinds.set(variable, kind);
+        }
+      }
+    }
+  };
+
+  const setGlobalPath = (node: Identifier, path: string | undefined): void => {
+    const variable = variableOf(node);
+
+    if (variable === undefined) {
+      return;
+    }
+
+    if (scopeDepth(variable.scope) === functionDepth) {
+      paths.set(variable, path);
+
+      return;
+    }
+
+    const overrides = scopes.at(-1);
+
+    if (overrides === undefined) {
+      throw new Error('an assignment has no enclosing function scope');
+    }
+
+    overrides.set(variable, path);
+  };
+
+  const enterFunction = (): void => {
+    scopes.push(new Map());
+    functionDepth += 1;
+  };
+
+  const exit = (): void => {
+    if (scopes.length === 1) {
+      throw new Error('the binding scope stack would empty');
+    }
+
+    scopes.pop();
+    functionDepth -= 1;
+  };
+
+  const facts: ScopeFacts = {
+    declare,
+    declareLoop,
+    enterFunction,
+    exit,
+    globalPathOf,
+    kindOf,
+    pathOfValue,
+    setGlobalPath,
+  };
+
+  return facts;
+};
+
+// An assignment replaces the value a binding holds, so its global path follows the right side.
+export const assignGlobalPath = (
+  facts: ScopeFacts,
+  target: Identifier,
+  value: Expression,
+): void => {
+  facts.setGlobalPath(target, facts.pathOfValue(value));
+};
+
+export const globalRootName = (facts: ScopeFacts, node: Expression): string | undefined => {
+  const identifier = rootIdentifier(node);
+
+  return identifier !== undefined && isGlobalObjectRoot(facts, identifier)
+    ? identifier.name
+    : undefined;
 };

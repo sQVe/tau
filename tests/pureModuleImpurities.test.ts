@@ -90,6 +90,48 @@ const siblingFunctionSource = (): string =>
 const siblingBindingSource = (): string =>
   'const first = () => {\n  const later = () => 1;\n  return later;\n};\nconst second = (api) => {\n  api.run = later;\n};\n';
 
+const effectReads: [string, string][] = [
+  ['Date', 'now'],
+  ['Math', 'random'],
+  ['crypto', 'randomUUID'],
+  ['performance', 'now'],
+  ['process', 'env'],
+];
+
+const effectCallNames = ['Date', 'fetch', 'require', 'setInterval', 'setTimeout'];
+
+const caughtReadSource = (name: string, member: string): string =>
+  `export const read = () => {\n  try {\n    return 1;\n  } catch (${name}) {\n    return ${name}.${member};\n  }\n};\n`;
+
+const namedFunctionReadSource = (name: string, member: string): string =>
+  `export const read = function ${name}() {\n  return ${name}.${member};\n};\n`;
+
+const namedClassReadSource = (name: string, member: string): string =>
+  `export const read = class ${name} {\n  static read() {\n    return ${name}.${member};\n  }\n};\n`;
+
+const hoistedShadowReadSource = (name: string, member: string): string =>
+  `export const read = () => ${name}.${member};\nvar ${name} = { ${member}: 1 };\n`;
+
+const shadowReadForms: [string, (name: string, member: string) => string][] = [
+  ['a catch parameter', caughtReadSource],
+  ['a function expression', namedFunctionReadSource],
+  ['a class expression', namedClassReadSource],
+  ['a var declared after the read', hoistedShadowReadSource],
+];
+
+const shadowReadCases = effectReads.flatMap(([name, member]) =>
+  shadowReadForms.map(([form, source]): [string, string] => [
+    `${name}.${member} on a name ${form} shadows`,
+    source(name, member),
+  ]),
+);
+
+const parameterCallSource = (name: string): string =>
+  `export const go = (${name}) => ${name}('x');\n`;
+
+const importedCallSource = (name: string): string =>
+  `import { ${name} } from './rules.js';\nexport const go = () => ${name}('x');\n`;
+
 // Every parameter is a plain escaping value, so the analyser cannot tell a function parameter from
 // an object one. This pins that limit until it reads parameter types.
 it('does not report a function passed as a parameter when it escapes', () => {
@@ -352,6 +394,19 @@ it('does not report an effect member read on a name an import shadows', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it.each(shadowReadCases)('does not report %s', (_, source) => {
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('reports each effect member read on a name a multi-name var pattern shadows', () => {
+  const source = 'export const read = [Date.now, Math.random];\nvar { Date, Math } = globalThis;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:1: Date.now',
+    'src/pure/decide.ts:1: Math.random',
+  ]);
+});
+
 it('reports an effect member read through an alias of a global object', () => {
   const source = 'const process = globalThis.process;\nexport const read = process.env;\n';
 
@@ -597,6 +652,28 @@ it('reports a global effect name shadowed by a non-function local', () => {
   ]);
 });
 
+it('reports a global effect call through a renamed alias of a global object', () => {
+  const source = 'const call = globalThis.fetch;\ncall("x");\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: fetch()',
+  ]);
+});
+
+it('does not report a global effect call after the alias is reassigned to a local function', () => {
+  const source = 'let call = globalThis.fetch;\ncall = () => 1;\ncall("x");\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it.each(effectCallNames)('does not report a call of a parameter named %s', (name) => {
+  expect(impurities('src/pure/decide.ts', parameterCallSource(name), testRegistry)).toEqual([]);
+});
+
+it.each(effectCallNames)('does not report a call of an import named %s', (name) => {
+  expect(impurities('src/pure/decide.ts', importedCallSource(name), testRegistry)).toEqual([]);
+});
+
 it('reports an inline type specifier as a runtime load', () => {
   const source =
     "import { type Task } from '../tasks.js';\nexport type { Facts } from '../facts.js';\nexport const read = (task: Task) => task;\n";
@@ -703,6 +780,42 @@ it.each(wrapperForms)('reports a global effect read behind %s', (_, wrap) => {
   expect(impurities('src/pure/decide.ts', wrappedEffectSource(wrap), testRegistry)).toEqual(
     wrappedEffectFindings,
   );
+});
+
+const wrappedCalleeSource = (wrap: (expression: string) => string): string =>
+  [
+    `export const load = () => ${wrap('fetch')}('x');`,
+    `export const later = () => ${wrap('setTimeout')}(() => 1, 0);`,
+    `export const repeat = () => ${wrap('setInterval')}(() => 1, 0);`,
+    `export const legacy = () => ${wrap('require')}('./x');`,
+    `export const clock = () => new ${wrap('Date')}();`,
+  ].join('\n');
+
+const wrappedCalleeFindings = [
+  'src/pure/decide.ts:1: fetch()',
+  'src/pure/decide.ts:2: setTimeout()',
+  'src/pure/decide.ts:3: setInterval()',
+  'src/pure/decide.ts:4: require()',
+  'src/pure/decide.ts:5: new Date()',
+];
+
+it.each(wrapperForms)('reports a global effect call behind %s on the callee', (_, wrap) => {
+  expect(impurities('src/pure/decide.ts', wrappedCalleeSource(wrap), testRegistry)).toEqual(
+    wrappedCalleeFindings,
+  );
+});
+
+it('does not report a wrapped call to a local function', () => {
+  const source =
+    'const load = () => 1;\nexport const go = () => (load as unknown as Fetcher)("x");\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('does not report new Date on a local that shadows the global', () => {
+  const source = 'const Date = class {};\nexport const read = () => new Date();\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
 it('does not report a global effect read behind a wrapper on a local object', () => {

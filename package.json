@@ -72,6 +72,7 @@
     "@stryker-mutator/util": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "24.19.2",
+    "@typescript-eslint/scope-manager": "8.74.0",
     "@vitest/coverage-v8": "4.1.11",
     "fast-check": "4.11.0",
     "jiti": "2.7.0",
