@@ -83,7 +83,12 @@ The worker name gives the start of its assignment ID, so the sweep keeps the fol
 it. When the name gives no start, the sweep keeps every scratch folder. The scan reports the failed
 read. It keeps every snapshot when the assignment of a running worker is missing or malformed, since
 that worker may use any snapshot. A removal goes through one guard that refuses a redirected root
-and a folder name that is a path.
+and a folder name that is a path. Before any `rm` or `chmod`, each removal reads the mount table
+once and keeps a folder that is a mount point or holds one. A mount table that exists but cannot be
+read, or that has a row that cannot be read, refuses the removal, and a missing mount table counts
+as no mounts. A recursive `rm` walks through a mount point and deletes the mounted files, which
+belong to another filesystem rather than to the worker and cannot be recovered. A kept folder costs
+one notice and a manual delete.
 
 A sweep failure never fails a launch or a scan. The scan reports each error. The launch stays silent
 and the next scan reports it. A folder skipped for the launch grace is removed by the next sweep, so
@@ -120,6 +125,8 @@ no timer is needed.
 - Tests cannot use the worker's `TMPDIR`, because it sits inside the real HOME and makes Unix socket
   paths too long. In a worker session the test run sets `TMPDIR` to `/tmp`, and each test removes
   its own folders as today.
+- Each removal adds one read of the mount table. On a system without `/proc/self/mountinfo`, such as
+  macOS, the gate sees no mounts and does not protect the folder.
 
 ## Alternatives considered
 
@@ -147,3 +154,8 @@ real workers' folders. It needs owner and mode checks on a shared world-writable
 `/tmp` resolves to `/private/tmp`, which makes the canonical path 66 bytes or more. It also moves
 worker files onto `/tmp`, which is RAM on tmpfs systems. Revisit it only if a real agent directory
 is longer than 46 bytes.
+
+### Check for mount points only after a permission denial
+
+The removal would read the mount table only when `rm` is denied. Rejected because a writable folder
+never triggers the denial, so `rm` deletes the mounted files before any check runs.

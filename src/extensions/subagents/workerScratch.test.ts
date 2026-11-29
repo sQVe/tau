@@ -296,16 +296,21 @@ it('treats a root that vanishes during the repair as removed', async () => {
   const { agentDirectory, folder } = readOnlyTree('tau-scratch-root-');
   let vanished = false;
 
-  replaceMountinfo(() => {
+  vi.mocked(fsPromises.rm).mockRejectedValueOnce(
+    Object.assign(new Error('denied'), { code: 'EACCES' }),
+  );
+
+  replaceLstat(folder, () => {
     restorePermissions(folder);
     rmSync(folder, { recursive: true, force: true });
     vanished = true;
 
-    return Promise.resolve('1 0 8:1 / /elsewhere rw - ext4 /dev/sda1 rw\n');
+    return Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }));
   });
 
   onTestFinished(() => {
-    vi.mocked(fsPromises.readFile).mockRestore();
+    vi.mocked(fsPromises.rm).mockRestore();
+    vi.mocked(fsPromises.lstat).mockRestore();
   });
 
   expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
@@ -519,6 +524,32 @@ it('quotes an apostrophe in the folder name', async () => {
   expect(error).toContain(String.raw`one'\''s`);
 });
 
+it('refuses a folder that holds a mount point before deleting anything', async () => {
+  const agentDirectory = temporaryDirectory(onTestFinished, 'tau-scratch-mount-');
+  const folder = join(scratchRootFor(agentDirectory), 'one');
+  const mounted = join(folder, 'mounted');
+  const kept = join(mounted, 'data.txt');
+
+  mkdirSync(mounted, { recursive: true });
+  writeFileSync(kept, 'keep');
+
+  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${mounted} rw - ext4 /dev/sda1 rw\n`));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+
+  expect(error).toContain(`temporary folder ${folder}:`);
+  expect(error).toContain(`mount point ${mounted}.`);
+  expect(error).toMatch(/unmount[^.]*before deleting/iu);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(0);
+  expect(existsSync(kept)).toBe(true);
+  expect(readFileSync(kept, 'utf8')).toBe('keep');
+});
+
 it('removes a read-only tree when no mount point sits inside it', async () => {
   const { agentDirectory, folder } = readOnlyTree('tau-scratch-mount-');
 
@@ -529,10 +560,35 @@ it('removes a read-only tree when no mount point sits inside it', async () => {
   });
 
   expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+
+  const mountInfoReads = vi
+    .mocked(fsPromises.readFile)
+    .mock.calls.filter(([path]) => path === mountInfoPath);
+
+  expect(mountInfoReads).toHaveLength(1);
   expect(existsSync(folder)).toBe(false);
 });
 
-it.skipIf(permissionsNotEnforced)('refuses a folder that is itself a mount point', async () => {
+it('removes a writable folder when only a sibling shares its prefix', async () => {
+  const agentDirectory = temporaryDirectory(onTestFinished, 'tau-scratch-mount-');
+  const folder = join(scratchRootFor(agentDirectory), 'one');
+
+  mkdirSync(folder, { recursive: true });
+
+  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${folder}-other rw - ext4 /dev/sda1 rw\n`));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+
+  expect(await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one')).toBeUndefined();
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(existsSync(folder)).toBe(false);
+});
+
+it('refuses a folder that is itself a mount point', async () => {
   const { agentDirectory, folder } = readOnlyTree('tau-scratch-mount-');
 
   replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${folder} rw - ext4 /dev/sda1 rw\n`));
@@ -550,11 +606,11 @@ it.skipIf(permissionsNotEnforced)('refuses a folder that is itself a mount point
   expect(error).not.toContain('chmod -R');
   expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
-  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(0);
   expect(existsSync(folder)).toBe(true);
 });
 
-it.skipIf(permissionsNotEnforced)('refuses a folder that holds a nested mount point', async () => {
+it('refuses a folder that holds a nested mount point', async () => {
   const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
   const mountPoint = `${folder}/locked mount`;
 
@@ -576,37 +632,35 @@ it.skipIf(permissionsNotEnforced)('refuses a folder that holds a nested mount po
   expect(error).not.toContain('chmod -R');
   expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
-  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(0);
   expect(statSync(locked).mode & 0o777).toBe(0o555);
   expect(existsSync(folder)).toBe(true);
 });
 
-it.skipIf(permissionsNotEnforced)(
-  'reports an unreadable mountinfo row without repairing',
-  async () => {
-    const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
-    const row = '1 0 8:1 /  rw - ext4 /dev/sda1 rw';
+it('reports an unreadable mountinfo row without repairing', async () => {
+  const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
+  const row = '1 0 8:1 /  rw - ext4 /dev/sda1 rw';
 
-    replaceMountinfo(() => Promise.resolve(`${row}\n`));
+  replaceMountinfo(() => Promise.resolve(`${row}\n`));
 
-    onTestFinished(() => {
-      vi.mocked(fsPromises.readFile).mockRestore();
-    });
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
 
-    const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
-    const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
-    const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
+  const chmodCalls = vi.mocked(fsPromises.chmod).mock.calls.length;
+  const removalsBefore = vi.mocked(fsPromises.rm).mock.calls.length;
+  const error = await removeAgentTemporaryFolder(agentDirectory, 'ws', 'one');
 
-    expect(error).toContain(folder);
-    expect(error).toContain('mount state could not be read');
-    expect(error).toContain(`Unreadable mountinfo row: ${row}`);
-    expect(error).not.toContain('chmod -R');
-    expect(error).not.toContain('rm -rf');
-    expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
-    expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
-    expect(statSync(locked).mode & 0o777).toBe(0o555);
-  },
-);
+  expect(error).toContain(folder);
+  expect(error).toContain('mount state could not be read');
+  expect(error).toContain(`Unreadable mountinfo row: ${row}`);
+  expect(error).not.toContain('chmod -R');
+  expect(error).not.toContain('rm -rf');
+  expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(0);
+  expect(statSync(locked).mode & 0o777).toBe(0o555);
+  expect(existsSync(folder)).toBe(true);
+});
 
 it('reports a mountinfo read error without repairing', async () => {
   const { agentDirectory, folder, locked } = readOnlyTree('tau-scratch-mount-');
@@ -632,8 +686,9 @@ it('reports a mountinfo read error without repairing', async () => {
   expect(error).not.toContain('chmod -R');
   expect(error).not.toContain('rm -rf');
   expect(vi.mocked(fsPromises.chmod).mock.calls.length).toBe(chmodCalls);
-  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(1);
+  expect(vi.mocked(fsPromises.rm).mock.calls.length - removalsBefore).toBe(0);
   expect(statSync(locked).mode & 0o777).toBe(0o555);
+  expect(existsSync(folder)).toBe(true);
 });
 
 it('treats a missing mountinfo as no mount points', async () => {

@@ -1,4 +1,5 @@
-import { mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -14,6 +15,19 @@ import type { WorkerScanContext } from './workerScan.js';
 import { scratchRootFor } from './workerScratch.js';
 
 const manager = 't-manager';
+
+vi.mock(import('node:fs/promises'), { spy: true });
+
+const actualFsPromises = await vi.importActual<typeof fsPromises>('node:fs/promises');
+
+const mountInfoPath = '/proc/self/mountinfo';
+
+const replaceMountinfo = (reply: () => Promise<unknown>): void => {
+  vi.mocked(fsPromises.readFile).mockImplementation(((path: string, ...rest: never[]) =>
+    path === mountInfoPath
+      ? reply()
+      : actualFsPromises.readFile(path, ...rest)) as typeof fsPromises.readFile);
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
@@ -87,6 +101,41 @@ const redirectedNotice = (agentDirectory: string, elsewhere: string, name: strin
 
   return `Worker folder sweep failed: Temporary root ${expectedRoot} is redirected to ${canonicalRoot}. Cleanup of ${join(expectedRoot, name)} refused. Inspect the redirected root before you change anything there by hand.`;
 };
+
+const bornAt = (folder: string): number => {
+  const stats = statSync(folder);
+
+  return stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs;
+};
+
+it('notifies a mounted scratch folder once across scans', async () => {
+  const { context, notifications, scanner, scratchRoot } = setup();
+  const folder = join(scratchRoot, 'assignment-a');
+  const mounted = join(folder, 'mounted');
+  const kept = join(mounted, 'data.txt');
+
+  mkdirSync(mounted, { recursive: true });
+  writeFileSync(kept, 'keep');
+  vi.setSystemTime(bornAt(folder) + 120_000);
+
+  replaceMountinfo(() => Promise.resolve(`1 0 8:1 / ${mounted} rw - ext4 /dev/sda1 rw\n`));
+
+  onTestFinished(() => {
+    vi.mocked(fsPromises.readFile).mockRestore();
+  });
+
+  await scanner.scan(context);
+  await scanner.scan(context);
+
+  expect(notifications).toEqual([
+    [
+      `Worker folder sweep failed: Could not remove temporary folder ${folder}: it holds the mount point ${mounted}. Unmount it before deleting the folder by hand.`,
+      'error',
+    ],
+  ]);
+
+  expect(existsSync(kept)).toBe(true);
+});
 
 it('notifies a failed removal once across scans', async () => {
   const { agentDirectory, context, notifications, scanner, scratchRoot } = setup();
