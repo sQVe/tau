@@ -319,6 +319,15 @@ it('reports a $ref under a definition whose name is an annotation keyword', () =
   expect(referencePaths(schema, 'tool')).toEqual(['tool/$defs', 'tool/$defs/title/$ref']);
 });
 
+it('reports a $ref under a legacy definition whose name is an annotation keyword', () => {
+  const schema = { definitions: { title: { $ref: '#/$defs/x' } } };
+
+  expect(referencePaths(schema, 'tool')).toEqual([
+    'tool/definitions',
+    'tool/definitions/title/$ref',
+  ]);
+});
+
 it('reports a $ref under a pattern property whose name is an annotation keyword', () => {
   const schema = { patternProperties: { default: { $ref: '#/$defs/x' } } };
 
@@ -353,6 +362,7 @@ it('registers no tool whose parameters reach an argument object through $ref', a
 
 it('pins the local schema keyword sets to the production sets', () => {
   expect([...localMapKeywords].toSorted()).toEqual([...schemaMapKeywords].toSorted());
+  expect([...propertyNameMapKeywords]).toEqual(expect.arrayContaining([...localMapKeywords]));
   expect([...localArrayKeywords].toSorted()).toEqual([...schemaArrayKeywords].toSorted());
   expect([...localValueKeywords].toSorted()).toEqual([...schemaValueKeywords].toSorted());
   expect([...localUnassertedKeywords].toSorted()).toEqual([...schemaUnassertedKeywords].toSorted());
