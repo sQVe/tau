@@ -13,6 +13,7 @@ import type {
 
 import { pureLibraries } from './pureModuleRegistry.js';
 import {
+  assignGlobalPath,
   createBindingScopes,
   declareFunctions,
   declareVariables,
@@ -22,6 +23,7 @@ import {
   importedBindings,
   isEscapingObject,
   isFunctionValue,
+  propertyKey,
 } from './pureModuleScopes.js';
 import type { BindingScopes } from './pureModuleScopes.js';
 
@@ -33,21 +35,6 @@ const effectMembers = new Set([
   'performance.now',
   'process.env',
 ]);
-
-// Reads `Date.now` and `Date['now']` alike.
-export const propertyKey = ({ computed, property }: MemberExpression): string | undefined => {
-  if (property.type === 'Identifier' && !computed) {
-    return property.name;
-  }
-
-  if (property.type === 'TemplateLiteral' && property.expressions.length === 0) {
-    return property.quasis[0]?.value.cooked ?? undefined;
-  }
-
-  return property.type === 'Literal' && typeof property.value === 'string'
-    ? property.value
-    : undefined;
-};
 
 export const memberName = (node: MemberExpression): string | undefined => {
   const key = propertyKey(node);
@@ -155,17 +142,37 @@ const callProblem = (bindings: BindingScopes, node: CallExpression): string | un
 const isCurrentDate = (node: NewExpression): boolean =>
   node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
 
-const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
-  const name = memberName(node);
+const effectName = (name: string | undefined): string | undefined =>
+  name !== undefined && effectMembers.has(name) ? name : undefined;
 
-  if (name !== undefined && effectMembers.has(name)) {
-    return name;
+// A declared binding contributes the global path its value holds, and an undeclared name is the
+// global itself.
+const objectGlobalName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  if (node.object.type !== 'Identifier') {
+    return undefined;
   }
 
-  const member = globalMemberName(bindings, node);
+  const name = node.object.name;
 
-  return member !== undefined && effectMembers.has(member) ? member : undefined;
+  return bindings.kindOf(name) === undefined ? name : bindings.globalPathOf(name);
 };
+
+const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
+  const object = objectGlobalName(bindings, node);
+  const key = propertyKey(node);
+
+  if (object === undefined || key === undefined) {
+    return undefined;
+  }
+
+  return effectName(`${object}.${key}`);
+};
+
+const globalEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
+  effectName(globalMemberName(bindings, node));
+
+const memberEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined =>
+  bareEffectName(bindings, node) ?? globalEffectName(bindings, node);
 
 const effectVisitors = (
   bindings: BindingScopes,
@@ -178,6 +185,14 @@ const effectVisitors = (
 
     if (escapes && isFunctionValue(bindings, node.right)) {
       at(node.start, 'assigns a function or class to a property');
+    }
+
+    if (node.left.type === 'Identifier') {
+      if (node.operator === '=') {
+        assignGlobalPath(bindings, node.left.name, node.right);
+      } else {
+        bindings.setGlobalPath(node.left.name, undefined);
+      }
     }
   },
   CallExpression: (node) => {
@@ -264,7 +279,8 @@ export const impurities = (path: string, source: string, registry: readonly stri
     },
     'SwitchStatement:exit': bindings.exit,
     StaticBlock: (node) => {
-      bindings.enter(true);
+      // A static block runs where it is written, so its assignments hold for later reads.
+      bindings.enter(true, false);
       declareFunctions(bindings, node.body);
     },
     'StaticBlock:exit': bindings.exit,

@@ -8,6 +8,7 @@ import type {
   MemberExpression,
   ParamPattern,
   Program,
+  PropertyKey,
   Statement,
   TSParameterProperty,
   VariableDeclaration,
@@ -15,9 +16,21 @@ import type {
 
 type BindingKind = 'escaping' | 'function' | 'local';
 
+interface Binding extends DeclaredBinding {
+  depth: number;
+}
+
+interface DeclaredBinding {
+  globalPath: string | undefined;
+  kind: BindingKind;
+}
+
 interface BindingScope {
-  bindings: Map<string, BindingKind>;
+  bindings: Map<string, Binding>;
+  deferred: boolean;
   functionScope: boolean;
+  // A path an assignment gave an outer binding inside this scope, which ends with the scope.
+  overrides: Map<Binding, string | undefined>;
 }
 
 interface WrappedExpression {
@@ -26,38 +39,82 @@ interface WrappedExpression {
 
 export interface BindingScopes {
   declare: (name: string, kind: BindingKind) => void;
-  declareVariable: (name: string, kind: BindingKind) => void;
-  enter: (functionScope: boolean) => void;
+  declareBinding: (name: string, binding: DeclaredBinding, functionScope: boolean) => void;
+  enter: (functionScope: boolean, deferred?: boolean) => void;
   exit: () => void;
+  globalPathOf: (name: string) => string | undefined;
   kindOf: (name: string) => BindingKind | undefined;
+  setGlobalPath: (name: string, globalPath: string | undefined) => void;
   setLoopIterable: (node: Expression | null) => void;
   takeLoopIterable: () => Expression | null;
 }
 
-const bindingNames = (
+// Reads `Date.now`, `Date['now']`, and `Date[`now`]` alike.
+const staticKey = (computed: boolean, key: PropertyKey): string | undefined => {
+  if (key.type === 'Identifier' && !computed) {
+    return key.name;
+  }
+
+  if (key.type === 'TemplateLiteral' && key.expressions.length === 0) {
+    return key.quasis[0]?.value.cooked ?? undefined;
+  }
+
+  return key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined;
+};
+
+export const propertyKey = ({ computed, property }: MemberExpression): string | undefined =>
+  staticKey(computed, property);
+
+const propertyPath = (path: string | undefined, key: string): string | undefined => {
+  if (path === undefined) {
+    return undefined;
+  }
+
+  return path === '' ? key : `${path}.${key}`;
+};
+
+// A pattern binds the property keys of its initializer, so the global path follows the keys, not
+// the local names. An array element or a rest binding has no key, so its path is unknown.
+const patternBindingPaths = (
   pattern: BindingPattern | BindingRestElement | ParamPattern | TSParameterProperty,
-): string[] => {
+  path: string | undefined,
+): { name: string; path: string | undefined }[] => {
   switch (pattern.type) {
     case 'Identifier':
-      return [pattern.name];
+      return [{ name: pattern.name, path }];
     case 'ObjectPattern':
-      return pattern.properties.flatMap((property) =>
-        property.type === 'RestElement'
-          ? bindingNames(property.argument)
-          : bindingNames(property.value),
-      );
+      return pattern.properties.flatMap((property) => {
+        if (property.type === 'RestElement') {
+          return patternBindingPaths(property.argument, undefined);
+        }
+
+        const key = staticKey(property.computed, property.key);
+        const bindingPath = key === undefined ? undefined : propertyPath(path, key);
+
+        return patternBindingPaths(property.value, bindingPath);
+      });
     case 'ArrayPattern':
-      return pattern.elements.flatMap((element) => (element === null ? [] : bindingNames(element)));
+      return pattern.elements.flatMap((element) =>
+        element === null ? [] : patternBindingPaths(element, undefined),
+      );
     case 'AssignmentPattern':
-      return bindingNames(pattern.left);
+      return patternBindingPaths(pattern.left, path);
     case 'RestElement':
-      return bindingNames(pattern.argument);
+      return patternBindingPaths(pattern.argument, undefined);
     case 'TSParameterProperty':
-      return bindingNames(pattern.parameter);
-    default:
-      return [];
+      return patternBindingPaths(pattern.parameter, path);
+
+    default: {
+      const unhandled: never = pattern;
+
+      return unhandled;
+    }
   }
 };
+
+const bindingNames = (
+  pattern: BindingPattern | BindingRestElement | ParamPattern | TSParameterProperty,
+): string[] => patternBindingPaths(pattern, undefined).map((binding) => binding.name);
 
 export const importedBindings = (program: Program): Set<string> =>
   new Set(
@@ -71,7 +128,11 @@ export const importedBindings = (program: Program): Set<string> =>
   );
 
 export const createBindingScopes = (): BindingScopes => {
-  const scopes: BindingScope[] = [{ bindings: new Map(), functionScope: true }];
+  const scopes: BindingScope[] = [
+    { bindings: new Map(), deferred: false, functionScope: true, overrides: new Map() },
+  ];
+
+  let functionDepth = 0;
   let loopIterable: Expression | null = null;
 
   const currentScope = (): BindingScope => {
@@ -84,23 +145,44 @@ export const createBindingScopes = (): BindingScopes => {
     return scope;
   };
 
-  const declare = (name: string, kind: BindingKind): void => {
-    currentScope().bindings.set(name, kind);
-  };
-
-  // A `var` belongs to the nearest function, not to the block that declares it.
-  const declareVariable = (name: string, kind: BindingKind): void => {
+  const nearestFunctionScope = (): BindingScope => {
     const scope = scopes.findLast((candidate) => candidate.functionScope);
 
     if (scope === undefined) {
       throw new Error('a var has no enclosing function scope');
     }
 
-    scope.bindings.set(name, kind);
+    return scope;
   };
 
-  const enter = (functionScope: boolean): void => {
-    scopes.push({ bindings: new Map(), functionScope });
+  const nearestDeferredScope = (): BindingScope => {
+    const scope = scopes.findLast((candidate) => candidate.deferred);
+
+    if (scope === undefined) {
+      throw new Error('an assignment has no enclosing function scope');
+    }
+
+    return scope;
+  };
+
+  const declareBinding = (name: string, binding: DeclaredBinding, functionScope: boolean): void => {
+    const scope = functionScope ? nearestFunctionScope() : currentScope();
+
+    scope.bindings.set(name, { ...binding, depth: functionDepth });
+  };
+
+  const declare = (name: string, kind: BindingKind): void => {
+    declareBinding(name, { globalPath: undefined, kind }, false);
+  };
+
+  // A scope that runs later, such as a function body, cannot change the value a binding holds now,
+  // unlike a block that runs in place.
+  const enter = (functionScope: boolean, deferred = functionScope): void => {
+    scopes.push({ bindings: new Map(), deferred, functionScope, overrides: new Map() });
+
+    if (deferred) {
+      functionDepth += 1;
+    }
   };
 
   const exit = (): void => {
@@ -108,20 +190,60 @@ export const createBindingScopes = (): BindingScopes => {
       throw new Error('the binding scope stack would empty');
     }
 
-    scopes.pop();
+    const scope = scopes.pop();
+
+    if (scope?.deferred === true) {
+      functionDepth -= 1;
+    }
   };
 
   // The innermost binding wins, so a local that shadows an import or a parameter does not escape.
-  const kindOf = (name: string): BindingKind | undefined => {
+  const bindingOf = (name: string): Binding | undefined => {
     for (const scope of scopes.toReversed()) {
-      const kind = scope.bindings.get(name);
+      const binding = scope.bindings.get(name);
 
-      if (kind !== undefined) {
-        return kind;
+      if (binding !== undefined) {
+        return binding;
       }
     }
 
     return undefined;
+  };
+
+  const kindOf = (name: string): BindingKind | undefined => bindingOf(name)?.kind;
+
+  const globalPathOf = (name: string): string | undefined => {
+    const binding = bindingOf(name);
+
+    if (binding === undefined) {
+      return undefined;
+    }
+
+    for (const scope of scopes.toReversed()) {
+      if (scope.overrides.has(binding)) {
+        return scope.overrides.get(binding);
+      }
+    }
+
+    return binding.globalPath;
+  };
+
+  // A function that runs later, or never, cannot change the value a binding holds now. Its own
+  // assignment still holds for a read inside it, so the path ends with the function.
+  const setGlobalPath = (name: string, globalPath: string | undefined): void => {
+    const binding = bindingOf(name);
+
+    if (binding === undefined) {
+      return;
+    }
+
+    if (binding.depth === functionDepth) {
+      binding.globalPath = globalPath;
+
+      return;
+    }
+
+    nearestDeferredScope().overrides.set(binding, globalPath);
   };
 
   // A `for...of`/`for...in` head declares its binding from the iterable, so the kind is set just
@@ -138,7 +260,17 @@ export const createBindingScopes = (): BindingScopes => {
     return node;
   };
 
-  return { declare, declareVariable, enter, exit, kindOf, setLoopIterable, takeLoopIterable };
+  return {
+    declare,
+    declareBinding,
+    enter,
+    exit,
+    globalPathOf,
+    kindOf,
+    setGlobalPath,
+    setLoopIterable,
+    takeLoopIterable,
+  };
 };
 
 // A TypeScript-only wrapper is erased at compile time, so it does not change the value's kind.
@@ -222,6 +354,9 @@ export const declareFunctions = (
 
 const globalObjects = new Set(['global', 'globalThis', 'process', 'self', 'window']);
 
+// The names that hold the global object itself, unlike `process`, which is a value on it.
+const globalObjectNames = new Set(['global', 'globalThis', 'self', 'window']);
+
 const rootName = (node: Expression): string | undefined => {
   const value = unwrapExpression(node);
 
@@ -232,8 +367,50 @@ const rootName = (node: Expression): string | undefined => {
   return value.type === 'MemberExpression' ? rootName(value.object) : undefined;
 };
 
+const isShadowedName = (bindings: BindingScopes, name: string): boolean =>
+  bindings.kindOf(name) !== undefined && bindings.globalPathOf(name) !== name;
+
 const isGlobalObjectRoot = (bindings: BindingScopes, name: string | undefined): name is string =>
-  name !== undefined && bindings.kindOf(name) === undefined && globalObjects.has(name);
+  name !== undefined && !isShadowedName(bindings, name) && globalObjects.has(name);
+
+// The global object itself is the empty path, so `globalThis.process` names the path `process`.
+const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): string | undefined => {
+  if (node === null) {
+    return undefined;
+  }
+
+  const value = unwrapExpression(node);
+
+  if (value.type === 'Identifier') {
+    if (bindings.kindOf(value.name) !== undefined) {
+      return bindings.globalPathOf(value.name);
+    }
+
+    return globalObjectNames.has(value.name) ? '' : value.name;
+  }
+
+  if (value.type !== 'MemberExpression') {
+    return undefined;
+  }
+
+  const parent = globalPathOfNode(bindings, value.object);
+  const key = propertyKey(value);
+
+  if (key === undefined) {
+    return undefined;
+  }
+
+  return propertyPath(parent, key);
+};
+
+// An assignment replaces the value a binding holds, so its global path follows the right side.
+export const assignGlobalPath = (
+  bindings: BindingScopes,
+  name: string,
+  value: Expression,
+): void => {
+  bindings.setGlobalPath(name, globalPathOfNode(bindings, value));
+};
 
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {
   const name = rootName(node);
@@ -305,7 +482,7 @@ export const enterBlockScope = (bindings: BindingScopes, node: BlockStatement): 
 };
 
 export const declareVariables = (bindings: BindingScopes, node: VariableDeclaration): void => {
-  const declareName = node.kind === 'var' ? bindings.declareVariable : bindings.declare;
+  const functionScope = node.kind === 'var';
 
   for (const declarator of node.declarations) {
     const initializer = declarator.init ?? bindings.takeLoopIterable();
@@ -317,8 +494,10 @@ export const declareVariables = (bindings: BindingScopes, node: VariableDeclarat
     const kind =
       declarator.id.type === 'Identifier' ? aliasKind(bindings, initializer) : patternKind;
 
-    for (const name of bindingNames(declarator.id)) {
-      declareName(name, kind);
+    const path = globalPathOfNode(bindings, declarator.init);
+
+    for (const binding of patternBindingPaths(declarator.id, path)) {
+      bindings.declareBinding(binding.name, { globalPath: binding.path, kind }, functionScope);
     }
   }
 };

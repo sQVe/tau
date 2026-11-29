@@ -10,13 +10,14 @@ import { expect, it } from 'vitest';
 import { importTable, moduleList } from '../lint/rules/moduleBoundaries.ts';
 import config, { testEnvironment, testManagedEnvironment } from '../vite.config.ts';
 import { purityProblems } from './pureModuleExceptions.js';
-import { findingLines, impurities, memberName, propertyKey } from './pureModuleImpurities.js';
+import { findingLines, impurities, memberName } from './pureModuleImpurities.js';
 import {
   pureAdvice,
   pureLibraries,
   pureModuleExceptions,
   pureModules,
 } from './pureModuleRegistry.js';
+import { propertyKey } from './pureModuleScopes.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
