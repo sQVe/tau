@@ -16,7 +16,8 @@ interface RunParameters {
   maxMutants?: number;
 }
 
-// Each mutation check test starts about 64 Git and 2 Node processes.
+// Sampled mutation cases start 64 Git and 2 Node processes; across the file, cases start from none
+// to three Node processes.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const changedParameters: RunParameters = { mode: 'changed', base: 'HEAD' };
@@ -152,15 +153,25 @@ const fixture = async () => {
   };
 };
 
-const waitFor = async (condition: () => Promise<boolean> | boolean, waitingFor: string) => {
-  await vi.waitFor(
-    async () => {
-      if (!(await condition())) {
-        throw new Error(`Timed out waiting for ${waitingFor}.`);
-      }
-    },
-    { timeout: 20_000, interval: 10 },
-  );
+const sharedWaitMilliseconds = 20_000;
+
+const waitFor = async (
+  condition: () => Promise<boolean> | boolean,
+  waitingFor: string,
+  deadline: number,
+) => {
+  try {
+    await vi.waitFor(
+      async () => {
+        if (!(await condition())) {
+          throw new Error(`Waiting for ${waitingFor}.`);
+        }
+      },
+      { timeout: Math.max(deadline - Date.now(), 0), interval: 10 },
+    );
+  } catch (error) {
+    throw new Error(`Timed out waiting for ${waitingFor}.`, { cause: error });
+  }
 };
 
 const textOf = (result: { content: { type: string; text?: string }[] }): string => {
@@ -406,8 +417,13 @@ it('waits on the lock of a running mutation check for a full check of the same r
   await configureFullCheck([process.execPath, '-e', '0']);
 
   const mutation = run();
+  const deadline = Date.now() + sharedWaitMilliseconds;
 
-  await waitFor(async () => (await runCount()) === 1, 'the running mutation check to start');
+  await waitFor(
+    async () => (await runCount()) === 1,
+    'the running mutation check to start',
+    deadline,
+  );
 
   const updates: string[] = [];
 
@@ -427,7 +443,7 @@ it('waits on the lock of a running mutation check for a full check of the same r
     context as never,
   );
 
-  await waitFor(() => updates.length > 0, 'the full check to report its wait');
+  await waitFor(() => updates.length > 0, 'the full check to report its wait', deadline);
   await appendFile(gate, '');
 
   const [mutationResult, fullCheckResult] = await Promise.all([mutation, fullCheck]);
@@ -456,20 +472,26 @@ it('waits on the lock of a running full check for a mutation check of the same r
     pollMilliseconds: 10,
   }).execute('call', {}, undefined, undefined, context as never);
 
-  await waitFor(async () => {
-    try {
-      await readFile(join(directory, 'started'));
+  const deadline = Date.now() + sharedWaitMilliseconds;
 
-      return true;
-    } catch {
-      return false;
-    }
-  }, 'the running full check to write its start file');
+  await waitFor(
+    async () => {
+      try {
+        await readFile(join(directory, 'started'));
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    'the running full check to write its start file',
+    deadline,
+  );
 
   const updates: string[] = [];
   const mutation = run(changedParameters, updates);
 
-  await waitFor(() => updates.length > 0, 'the mutation check to report its wait');
+  await waitFor(() => updates.length > 0, 'the mutation check to report its wait', deadline);
   await appendFile(gate, '');
 
   const [fullCheckResult, mutationResult] = await Promise.all([fullCheck, mutation]);

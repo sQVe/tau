@@ -10,7 +10,7 @@ import { createStackFake } from './fixtures/stackFake.js';
 import { createStackTool } from './tool.js';
 import type { StackInput } from './tool.js';
 
-// Each history test starts about 39 Git processes.
+// Sampled history cases start about 39 Git processes.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const containing = (text: string): unknown => expect.stringContaining(text);

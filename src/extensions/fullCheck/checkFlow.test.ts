@@ -12,12 +12,34 @@ import { createFullCheckTool } from './tool.js';
 
 type ToolKind = 'full_check' | 'mutation_check';
 
-// Each full check test starts about 70 Git and Node processes.
+// Sampled full check cases start 76 Git and 2 Node processes for reuse, or 66 Git, 2 Node and 3 ps
+// for a wait.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const toolKinds: { name: ToolKind }[] = [{ name: 'full_check' }, { name: 'mutation_check' }];
 
 const passReport = { version: 1, mode: 'changed', status: 'pass', survivors: [], unmutated: [] };
+
+const sharedWaitMilliseconds = 20_000;
+
+const waitFor = async (
+  condition: () => Promise<boolean> | boolean,
+  waitingFor: string,
+  deadline: number,
+) => {
+  try {
+    await vi.waitFor(
+      async () => {
+        if (!(await condition())) {
+          throw new Error(`Waiting for ${waitingFor}.`);
+        }
+      },
+      { timeout: Math.max(deadline - Date.now(), 0), interval: 10 },
+    );
+  } catch (error) {
+    throw new Error(`Timed out waiting for ${waitingFor}.`, { cause: error });
+  }
+};
 
 const commandSource = (
   counter: string,
@@ -159,11 +181,12 @@ it.each(toolKinds)(
       await holder.catch(() => undefined);
     });
 
-    await vi.waitFor(
-      () => {
-        expect(existsSync(started), "the holding full check's start file exists").toBe(true);
-      },
-      { timeout: 20_000 },
+    const deadline = Date.now() + sharedWaitMilliseconds;
+
+    await waitFor(
+      () => existsSync(started),
+      "the holding full check's start file exists",
+      deadline,
     );
 
     const updates: string[] = [];
@@ -175,14 +198,10 @@ it.each(toolKinds)(
       return value;
     });
 
-    await vi.waitFor(
-      () => {
-        expect(
-          reusedResult !== undefined || updates.length > 0,
-          'the reusing full check finishes or reports its wait',
-        ).toBe(true);
-      },
-      { timeout: 20_000 },
+    await waitFor(
+      () => reusedResult !== undefined || updates.length > 0,
+      'the reusing check finishes or reports its wait',
+      deadline,
     );
 
     expect(reusedResult).toBeDefined();
@@ -215,11 +234,12 @@ it.each(toolKinds)(
       await holder.catch(() => undefined);
     });
 
-    await vi.waitFor(
-      () => {
-        expect(existsSync(started), "the holding full check's start file exists").toBe(true);
-      },
-      { timeout: 20_000 },
+    const deadline = Date.now() + sharedWaitMilliseconds;
+
+    await waitFor(
+      () => existsSync(started),
+      "the holding full check's start file exists",
+      deadline,
     );
 
     const updates: string[] = [];
@@ -230,12 +250,7 @@ it.each(toolKinds)(
       await waiting.catch(() => undefined);
     });
 
-    await vi.waitFor(
-      () => {
-        expect(updates, 'the waiting full check reports one update').toHaveLength(1);
-      },
-      { timeout: 20_000 },
-    );
+    await waitFor(() => updates.length === 1, 'the waiting check reports one update', deadline);
 
     expect(await state.runCount()).toBe(0);
 
@@ -263,11 +278,12 @@ it.each(toolKinds)(
       await running.catch(() => undefined);
     });
 
-    await vi.waitFor(
-      async () => {
-        expect(await state.runCount(), 'the first full check starts its command').toBe(1);
-      },
-      { timeout: 20_000 },
+    const deadline = Date.now() + sharedWaitMilliseconds;
+
+    await waitFor(
+      async () => (await state.runCount()) === 1,
+      'the first check starts its command',
+      deadline,
     );
 
     const updates: string[] = [];
@@ -278,12 +294,7 @@ it.each(toolKinds)(
       await waiting.catch(() => undefined);
     });
 
-    await vi.waitFor(
-      () => {
-        expect(updates, 'the second full check reports its wait').toHaveLength(1);
-      },
-      { timeout: 20_000 },
-    );
+    await waitFor(() => updates.length === 1, 'the second check reports its wait', deadline);
 
     await writeFile(state.gate, '');
 
