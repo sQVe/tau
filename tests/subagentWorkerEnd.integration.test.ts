@@ -50,8 +50,6 @@ it('names the error that ended a worker which saved no report', async () => {
   const { fixtureModel } =
     await import('../src/extensions/subagents/fixtures/controlledProvider.js');
 
-  // The fixture worker reads source.txt in its last model step, so leaving the file out ends its
-  // run with an error and Pi shuts the worker down without a report.
   const worker = await launchWorkerSession({
     hc,
     model: fixtureModel,

@@ -2,8 +2,6 @@ import { readFile } from 'node:fs/promises';
 
 import { isRecord, text } from '../src/schema/schema.js';
 
-// One session line can hold a long tool refusal, and the failure message stays readable only when
-// the reason does not bury the rest of it.
 const reasonLimit = 400;
 
 const flattened = (value: string): string => value.replace(/\s+/gu, ' ').trim();
@@ -98,7 +96,6 @@ export const workerEndReason = (sessionText: string): string | undefined => {
   return sawMessage ? undefined : noTurnReason;
 };
 
-// A diagnostic never hides the failure it explains, so an unreadable session file gives no reason.
 export const readWorkerEndReason = async (sessionFile: string): Promise<string | undefined> => {
   try {
     return workerEndReason(await readFile(sessionFile, 'utf8'));

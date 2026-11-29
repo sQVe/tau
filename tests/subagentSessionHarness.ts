@@ -93,7 +93,6 @@ const throwIfWorkerEnded = async (
   const exitCode = String(terminal.exit_code ?? 'unknown');
   const reason = sessionFile === undefined ? undefined : await readWorkerEndReason(sessionFile);
 
-  // Without the reason, a person cannot tell a refused report from a crashed run.
   const reasonText = reason === undefined ? '' : ` ${reason}`;
 
   throw new Error(
