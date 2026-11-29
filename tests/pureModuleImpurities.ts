@@ -109,7 +109,7 @@ const effectCalls: ReadonlySet<string> = new Set([
 // A declared binding contributes every global path its value may hold, and an undeclared name is
 // the global itself.
 const globalNamesOf = (facts: ScopeFacts, node: IdentifierReference): string[] =>
-  facts.kindOf(node) === undefined ? [node.name] : facts.globalPathsOf(node);
+  facts.kindOf(node) === undefined ? [node.name] : facts.candidateGlobalPathsOf(node);
 
 const globalMemberName = (facts: ScopeFacts, node: MemberExpression): string | undefined => {
   const root = globalRootName(facts, node);
@@ -200,9 +200,7 @@ const effectVisitors = (
       return;
     }
 
-    const assigned = node.operator === '=' ? facts.pathOfValue(node.right) : undefined;
-
-    facts.assignPattern(node.left, assigned);
+    facts.assignExpression(node);
   },
   CallExpression: (node) => {
     const problem = callProblem(facts, node);

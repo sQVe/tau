@@ -1,5 +1,6 @@
 import { DefinitionType, ScopeType, analyze } from '@typescript-eslint/scope-manager';
 import type { Reference, Scope, Variable } from '@typescript-eslint/scope-manager';
+import { Visitor } from 'oxc-parser';
 import type {
   AssignmentTarget,
   ArrowFunctionExpression,
@@ -7,11 +8,13 @@ import type {
   BindingPattern,
   BindingRestElement,
   BlockStatement,
+  AssignmentExpression,
   Expression,
   ExpressionStatement,
   ForInStatement,
   ForOfStatement,
   Function,
+  FunctionBody,
   IdentifierReference,
   MemberExpression,
   ParamPattern,
@@ -57,7 +60,7 @@ interface FunctionEffect {
 type Identifier = BindingIdentifier | IdentifierReference;
 
 export interface ScopeFacts {
-  assignPattern: (target: AssignmentTarget, path: string | undefined) => void;
+  assignExpression: (node: AssignmentExpression) => void;
   callStatement: (node: ExpressionStatement) => void;
   declare: (declaration: VariableDeclaration) => void;
   enterConditional: () => void;
@@ -68,8 +71,8 @@ export interface ScopeFacts {
   exitConditional: () => void;
   exitList: () => void;
   exitLoop: () => void;
-  globalPathOf: (node: Identifier) => string | undefined;
-  globalPathsOf: (node: Identifier) => string[];
+  candidateGlobalPathsOf: (node: Identifier) => string[];
+  definiteGlobalPathOf: (node: Identifier) => string | undefined;
   kindOf: (node: Identifier) => BindingKind | undefined;
   pathOfValue: (node: Expression | null) => string | undefined;
 }
@@ -150,12 +153,11 @@ const targetBindings = (
     case 'ArrayPattern':
       return patternBindingPaths(target as BindingPattern, path);
     case 'MemberExpression':
-      return [];
     case 'TSAsExpression':
     case 'TSNonNullExpression':
     case 'TSSatisfiesExpression':
     case 'TSTypeAssertion':
-      return targetBindings(target.expression as AssignmentTarget, path);
+      return [];
 
     default: {
       const unhandled: never = target;
@@ -210,7 +212,8 @@ const globalObjects = new Set(['global', 'globalThis', 'process', 'self', 'windo
 const globalObjectNames = new Set(['global', 'globalThis', 'self', 'window']);
 
 const isShadowedName = (facts: ScopeFacts, identifier: Identifier): boolean =>
-  facts.kindOf(identifier) !== undefined && facts.globalPathOf(identifier) !== identifier.name;
+  facts.kindOf(identifier) !== undefined &&
+  facts.definiteGlobalPathOf(identifier) !== identifier.name;
 
 const isGlobalObjectRoot = (facts: ScopeFacts, identifier: Identifier): boolean =>
   !isShadowedName(facts, identifier) && globalObjects.has(identifier.name);
@@ -281,12 +284,72 @@ const addGlobal = (
   }
 };
 
+// `Visitor` walks a program, so a function body is wrapped in one to read its statements.
+const bodyProgram = (body: FunctionBody): Program => ({
+  body: [body],
+  end: body.end,
+  hashbang: null,
+  sourceType: 'module',
+  start: body.start,
+  type: 'Program',
+});
+
+const functionNodeOf = (variable: Variable): Function | undefined => {
+  const definition = variable.defs[0];
+
+  return definition?.type === DefinitionType.FunctionName
+    ? (definition.node as unknown as Function)
+    : undefined;
+};
+
 const definitionKinds = new Map<DefinitionType, BindingKind>([
   [DefinitionType.ImportBinding, 'escaping'],
   [DefinitionType.Parameter, 'escaping'],
   [DefinitionType.FunctionName, 'function'],
   [DefinitionType.ClassName, 'function'],
 ]);
+
+// The walk that feeds the flow: functions, statement lists, conditionals, loops, declarations, and
+// calls.
+export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
+  ArrowFunctionExpression: facts.enterFunction,
+  'ArrowFunctionExpression:exit': facts.exit,
+  AssignmentExpression: facts.assignExpression,
+  BlockStatement: facts.enterList,
+  'BlockStatement:exit': facts.exitList,
+  ConditionalExpression: facts.enterConditional,
+  'ConditionalExpression:exit': facts.exitConditional,
+  DoWhileStatement: facts.enterConditional,
+  'DoWhileStatement:exit': facts.exitConditional,
+  ExpressionStatement: facts.callStatement,
+  ForInStatement: facts.enterLoop,
+  'ForInStatement:exit': facts.exitLoop,
+  ForOfStatement: facts.enterLoop,
+  'ForOfStatement:exit': facts.exitLoop,
+  ForStatement: facts.enterConditional,
+  'ForStatement:exit': facts.exitConditional,
+  FunctionDeclaration: facts.enterFunction,
+  'FunctionDeclaration:exit': facts.exit,
+  FunctionExpression: facts.enterFunction,
+  'FunctionExpression:exit': facts.exit,
+  IfStatement: facts.enterConditional,
+  'IfStatement:exit': facts.exitConditional,
+  LogicalExpression: facts.enterConditional,
+  'LogicalExpression:exit': facts.exitConditional,
+  SwitchCase: facts.enterList,
+  'SwitchCase:exit': facts.exitList,
+  SwitchStatement: facts.enterConditional,
+  'SwitchStatement:exit': facts.exitConditional,
+  TSDeclareFunction: facts.enterFunction,
+  'TSDeclareFunction:exit': facts.exit,
+  TSEmptyBodyFunctionExpression: facts.enterFunction,
+  'TSEmptyBodyFunctionExpression:exit': facts.exit,
+  TryStatement: facts.enterConditional,
+  'TryStatement:exit': facts.exitConditional,
+  VariableDeclaration: facts.declare,
+  WhileStatement: facts.enterConditional,
+  'WhileStatement:exit': facts.exitConditional,
+});
 
 // Reads the bindings from a real scope analysis, so a form the walk does not model, such as a
 // catch parameter, a named function expression, or a hoisted `var`, still resolves to its binding.
@@ -327,6 +390,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   const effects = new Map<Variable, FunctionEffect>();
   const owners = new Map<object, Variable>();
+  const collecting = new Set<Variable>();
   const lists: StatementList[] = [program];
   const conditionalStack: number[] = [];
   const loopRestores: [Variable, Write | undefined][][] = [];
@@ -433,7 +497,8 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     if (value.type === 'Identifier') {
       if (facts.kindOf(value) !== undefined) {
-        return facts.globalPathOf(value);
+        // A value that may hold a global keeps it, so a doubt reports rather than passes.
+        return facts.candidateGlobalPathsOf(value)[0];
       }
 
       return globalObjectNames.has(value.name) ? '' : value.name;
@@ -516,11 +581,11 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     variable: Variable,
     offset: number,
   ): { candidates: string[]; definite: string | undefined } => {
-    const candidates = new Set<string>();
+    const possible = new Set<string>();
 
     for (const frame of frames) {
       for (const path of frame.possible.get(variable) ?? []) {
-        candidates.add(path);
+        possible.add(path);
       }
     }
 
@@ -561,7 +626,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
       // A write in another statement list may still run, so its value stays a candidate.
       if (write?.path !== undefined) {
-        candidates.add(write.path);
+        possible.add(write.path);
       }
     }
 
@@ -572,19 +637,21 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
 
     if (definite !== undefined) {
-      candidates.add(definite);
+      possible.delete(definite);
     }
 
-    return { candidates: [...candidates], definite };
+    const candidates = definite === undefined ? [...possible] : [definite, ...possible];
+
+    return { candidates, definite };
   };
 
-  const globalPathOf = (node: Identifier): string | undefined => {
+  const definiteGlobalPathOf = (node: Identifier): string | undefined => {
     const variable = variableOf(node);
 
     return variable === undefined ? undefined : resolvePath(variable, node.start).definite;
   };
 
-  const globalPathsOf = (node: Identifier): string[] => {
+  const candidateGlobalPathsOf = (node: Identifier): string[] => {
     const variable = variableOf(node);
 
     return variable === undefined ? [] : resolvePath(variable, node.start).candidates;
@@ -687,6 +754,18 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
   };
 
+  // An assignment replaces the value a binding holds, so its global path follows the right side.
+  // A compound assignment may keep the old value, so it clears the path.
+  const assignExpression = (node: AssignmentExpression): void => {
+    if (node.left.type === 'MemberExpression') {
+      return;
+    }
+
+    const path = node.operator === '=' ? pathOfValue(node.right) : undefined;
+
+    assignPattern(node.left, path);
+  };
+
   // The net effect a called function has on the bindings declared outside it.
   const effectOfFrame = (frame: Frame, depth: number): FunctionEffect => {
     const effect: FunctionEffect = { definite: new Map(), possible: new Map() };
@@ -716,29 +795,10 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effect;
   };
 
-  // A binding that holds two functions keeps the globals of both, because the check cannot tell
-  // which one a call reaches.
   const recordEffect = (frame: Frame): void => {
-    if (frame.owner === undefined) {
-      return;
+    if (frame.owner !== undefined) {
+      effects.set(frame.owner, effectOfFrame(frame, frames.length - 1));
     }
-
-    const effect = effectOfFrame(frame, frames.length - 1);
-    const previous = effects.get(frame.owner);
-
-    if (previous !== undefined) {
-      for (const [variable, path] of previous.definite) {
-        addGlobal(effect.possible, variable, path);
-      }
-
-      for (const [variable, globals] of previous.possible) {
-        for (const path of globals) {
-          addGlobal(effect.possible, variable, path);
-        }
-      }
-    }
-
-    effects.set(frame.owner, effect);
   };
 
   const enterFunction = (node: FunctionNode): void => {
@@ -839,6 +899,29 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     conditionalDepth -= 1;
   };
 
+  // A hoisted declaration is walked after a call that reaches it, so the call reads its writes now.
+  const collectEffect = (variable: Variable): FunctionEffect | undefined => {
+    const known = effects.get(variable);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    const declaration = functionNodeOf(variable);
+
+    if (declaration?.body == null || collecting.has(variable)) {
+      return undefined;
+    }
+
+    collecting.add(variable);
+    enterFunction(declaration);
+    new Visitor(flowVisitors(facts)).visit(bodyProgram(declaration.body));
+    exit();
+    collecting.delete(variable);
+
+    return effects.get(variable);
+  };
+
   // A call statement of a module-local function runs that function's writes. A call that may not
   // run keeps its globals and clears nothing.
   const callStatement = (node: ExpressionStatement): void => {
@@ -848,7 +931,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     const callee = unwrapExpression(node.expression.callee);
     const variable = callee.type === 'Identifier' ? variableOf(callee) : undefined;
-    const effect = variable === undefined ? undefined : effects.get(variable);
+    const effect = variable === undefined ? undefined : collectEffect(variable);
 
     if (effect === undefined) {
       return;
@@ -872,9 +955,11 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   };
 
   const facts: ScopeFacts = {
-    assignPattern,
+    assignExpression,
     callStatement,
+    candidateGlobalPathsOf,
     declare,
+    definiteGlobalPathOf,
     enterConditional,
     enterFunction,
     enterList,
@@ -883,55 +968,12 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     exitConditional,
     exitList,
     exitLoop,
-    globalPathOf,
-    globalPathsOf,
     kindOf,
     pathOfValue,
   };
 
   return facts;
 };
-
-// The walk that feeds the flow: functions, statement lists, conditionals, loops, declarations, and
-// calls.
-export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
-  ArrowFunctionExpression: facts.enterFunction,
-  'ArrowFunctionExpression:exit': facts.exit,
-  BlockStatement: facts.enterList,
-  'BlockStatement:exit': facts.exitList,
-  ConditionalExpression: facts.enterConditional,
-  'ConditionalExpression:exit': facts.exitConditional,
-  DoWhileStatement: facts.enterConditional,
-  'DoWhileStatement:exit': facts.exitConditional,
-  ExpressionStatement: facts.callStatement,
-  ForInStatement: facts.enterLoop,
-  'ForInStatement:exit': facts.exitLoop,
-  ForOfStatement: facts.enterLoop,
-  'ForOfStatement:exit': facts.exitLoop,
-  ForStatement: facts.enterConditional,
-  'ForStatement:exit': facts.exitConditional,
-  FunctionDeclaration: facts.enterFunction,
-  'FunctionDeclaration:exit': facts.exit,
-  FunctionExpression: facts.enterFunction,
-  'FunctionExpression:exit': facts.exit,
-  IfStatement: facts.enterConditional,
-  'IfStatement:exit': facts.exitConditional,
-  LogicalExpression: facts.enterConditional,
-  'LogicalExpression:exit': facts.exitConditional,
-  SwitchCase: facts.enterList,
-  'SwitchCase:exit': facts.exitList,
-  SwitchStatement: facts.enterConditional,
-  'SwitchStatement:exit': facts.exitConditional,
-  TSDeclareFunction: facts.enterFunction,
-  'TSDeclareFunction:exit': facts.exit,
-  TSEmptyBodyFunctionExpression: facts.enterFunction,
-  'TSEmptyBodyFunctionExpression:exit': facts.exit,
-  TryStatement: facts.enterConditional,
-  'TryStatement:exit': facts.exitConditional,
-  VariableDeclaration: facts.declare,
-  WhileStatement: facts.enterConditional,
-  'WhileStatement:exit': facts.exitConditional,
-});
 
 export const globalRootName = (facts: ScopeFacts, node: Expression): string | undefined => {
   const identifier = rootIdentifier(node);
