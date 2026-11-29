@@ -10,6 +10,9 @@ import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js'
 import { groupState } from '../../process/process.js';
 import { defaultIdleLimitMilliseconds, runCheck } from './run.js';
 
+// The tests start Node and shell processes, and the stop cases wait for a process group to end.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 // The stop grace is the only wall clock in a stop, so the tests bound it well inside the test budget.
 const testStopGraceMilliseconds = 500;
 
@@ -310,6 +313,8 @@ shift 2
 PATH='${pinnedBin}':"$PATH" exec "$@"
 `;
 
+const pinnedMiseConfig = '[tools]\n"github:sQVe/stomme" = "0.2.12"\n';
+
 const missingMiseNote = (file: string) =>
   `Found ${file} in the checkout, but no mise executable is on PATH. Running the command without mise.`;
 
@@ -348,6 +353,7 @@ const miseFixture = async (config: 'file' | 'dotfile' | 'none' | 'directory' | '
 
   await writeExecutable(join(bin, 'git'), `#!/bin/sh\nexec '${gitPath}' "$@"\n`);
   await writeExecutable(join(bin, 'stomme'), "#!/bin/sh\nprintf 'plain\\n'\n");
+  await writeExecutable(join(bin, 'cargo'), '#!/bin/sh\nexec stomme check\n');
   await writeExecutable(join(olderBin, 'stomme'), "#!/bin/sh\nprintf 'old\\n'\nexit 1\n");
   await writeExecutable(join(pinnedBin, 'stomme'), "#!/bin/sh\nprintf 'pinned\\n'\n");
 
@@ -366,8 +372,8 @@ const miseFixture = async (config: 'file' | 'dotfile' | 'none' | 'directory' | '
   await mkdir(join(directoryEntry, 'mise'));
 
   const createConfig = {
-    file: () => writeFile(join(root, 'mise.toml'), '[tools]\n'),
-    dotfile: () => writeFile(join(root, '.mise.toml'), '[tools]\n'),
+    file: () => writeFile(join(root, 'mise.toml'), pinnedMiseConfig),
+    dotfile: () => writeFile(join(root, '.mise.toml'), pinnedMiseConfig),
     directory: () => mkdir(join(root, 'mise.toml')),
     loop: () => symlink('mise.toml', join(root, 'mise.toml')),
   };
@@ -453,6 +459,20 @@ it('runs the tool that mise pins ahead of an older one on PATH', async () => {
   expect(plainResult.passed).toBe(true);
   expect(plainNames).toEqual(Object.keys(designed));
   expect(plainEnvironment['MISE_DATA_DIR']).toBeUndefined();
+});
+
+// The wrap must reach the child too, or cargo would start the stale stomme earlier on PATH.
+it('runs a tool that the configured command starts in a child process from the checkout pin', async () => {
+  const { root, misePath, wrappedPath, invocationFile } = await miseFixture();
+
+  const result = await runWithPath(root, ['cargo', 'xtask', 'check'], wrappedPath, 'combined');
+  const log = await readFile(result.logPath, 'utf8');
+  const invocation = (await readFile(invocationFile, 'utf8')).trimEnd().split('\n');
+
+  expect(result.passed).toBe(true);
+  expect(log).toContain('pinned');
+  expect(log).not.toContain('old');
+  expect(invocation).toEqual([misePath, 'exec', '--', 'cargo', 'xtask', 'check']);
 });
 
 it('runs the configured command unchanged and notes a missing mise executable', async () => {
