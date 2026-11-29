@@ -184,12 +184,22 @@ const stdinScriptOf = (command: ShellCommand): CommandScript => {
       continue;
     }
 
-    if (input.kind === 'hereString') {
-      script = { kind: 'script', script: input.target };
-    } else if (input.kind === 'file') {
-      script = isDevNull(input.target) ? { kind: 'none' } : { kind: 'file' };
-    } else {
-      script = { kind: 'unreadable' };
+    switch (input.kind) {
+      case 'hereString':
+        script = { kind: 'script', script: input.target };
+
+        break;
+      case 'file':
+        script = isDevNull(input.target) ? { kind: 'none' } : { kind: 'file' };
+
+        break;
+      case 'duplicate':
+        // A duplicated descriptor can carry a script the guard cannot read.
+        script = { kind: 'unreadable' };
+
+        break;
+      default:
+        script = input.kind satisfies never;
     }
   }
 

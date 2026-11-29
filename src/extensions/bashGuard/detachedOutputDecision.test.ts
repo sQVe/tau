@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest';
 
-import { loggedClose, nestedScript, nohupClose } from '../../../tests/bashGuardCommands.js';
+import {
+  blockedOutputReason,
+  loggedClose,
+  nestedScript,
+  nohupClose,
+} from '../../../tests/bashGuardCommands.js';
 import { quoteShellArgument } from '../../shell/shell.js';
-import { decideDetachedOutput } from './detachedOutputDecision.js';
+import { decideDetachedOutput, unreadableReason } from './detachedOutputDecision.js';
 
 const blocks = (command: string): boolean =>
   decideDetachedOutput({ toolName: 'bash', command })?.block === true;
@@ -939,6 +944,12 @@ it('names a script file the guard cannot inspect', () => {
 
   expect(decision?.block).toBe(true);
   expect(decision?.reason).toContain('runs a shell script file that the guard cannot inspect');
+});
+
+it('names a script the guard cannot read from a duplicated stdin descriptor', () => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 0<&3 &' });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableReason);
 });
 
 it('fails closed when the command nests deeper than the parser inspects', () => {
