@@ -5,6 +5,8 @@ import type { ExecFake, ExecResult } from '../../tests/execFake.js';
 import { createTemporaryRepository } from '../../tests/gitRepository.js';
 import { createHerdrAppFake } from '../../tests/herdrAppFake.js';
 import {
+  launchError,
+  launchModel,
   launchRequest,
   paneRequest,
   readerFor,
@@ -462,7 +464,7 @@ it('a launch returns the model its terminal runs', async () => {
     { ...launchRequest(root, readerFor(fake, root)), model: 'a/architect' },
   );
 
-  const model = result.kind === 'completed' ? result.model : undefined;
+  const model = launchModel(result);
 
   expect(result).toMatchObject({ kind: 'completed' });
   expect(model).toBe('a/architect');
@@ -477,7 +479,7 @@ it('a launch returns a readback mismatch as its error', async () => {
     { ...launchRequest(root, readerFor(fake, root)), model: 'other/model' },
   );
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(result).toMatchObject({ kind: 'startedUnverified', terminal: 't-new' });
   expect(error).toBeInstanceOf(Error);
@@ -498,7 +500,7 @@ it('a right-of launch returns the model its terminal runs', async () => {
     { ...paneRequest(root, readerFor(fake, root)), model: 'a/architect' },
   );
 
-  const model = result.kind === 'completed' ? result.model : undefined;
+  const model = launchModel(result);
 
   expect(result).toMatchObject({ kind: 'completed' });
   expect(model).toBe('a/architect');

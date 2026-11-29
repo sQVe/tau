@@ -115,7 +115,6 @@ it('reports a launch result failure that races with an abort', async ({
       killed: false,
       timedOut: false,
       aborted: false,
-      reply: undefined,
       terminal: undefined,
       error: launchError,
     };
@@ -150,7 +149,6 @@ it('reports the caller cancellation when the launch result failure is a recogniz
       killed: false,
       timedOut: false,
       aborted: false,
-      reply: undefined,
       terminal: undefined,
       error: abortError,
     };

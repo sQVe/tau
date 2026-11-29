@@ -70,7 +70,6 @@ interface PiLaunchFacts {
 
 interface PiLaunchCompleted extends PiLaunchFacts {
   kind: 'completed';
-  reply: string;
   terminal: string;
   model: string;
 }
@@ -78,7 +77,6 @@ interface PiLaunchCompleted extends PiLaunchFacts {
 // The terminal exists, but the model readback failed; `error` is the readback's StartedTabError.
 interface PiLaunchStartedUnverified extends PiLaunchFacts {
   kind: 'startedUnverified';
-  reply: string;
   terminal: string;
   error: unknown;
 }
@@ -87,7 +85,6 @@ interface PiLaunchStartedUnverified extends PiLaunchFacts {
 // still name a live terminal.
 interface PiLaunchFailed extends PiLaunchFacts {
   kind: 'failed';
-  reply: string | undefined;
   terminal: string | undefined;
   error: unknown;
 }
@@ -277,14 +274,13 @@ const launch = async (
       killed: false,
       timedOut: false,
       aborted: runtime.signal?.aborted === true,
-      reply: undefined,
       terminal: undefined,
       error: normalizeLaunchCancellation(runtime.signal, error),
     };
   }
 
   if (terminal === undefined || failure !== undefined) {
-    return { ...facts, kind: 'failed', reply, terminal, error: failure };
+    return { ...facts, kind: 'failed', terminal, error: failure };
   }
 
   try {
@@ -293,12 +289,11 @@ const launch = async (
       reply,
     );
 
-    return { ...facts, kind: 'completed', reply, terminal, model };
+    return { ...facts, kind: 'completed', terminal, model };
   } catch (error) {
     return {
       ...facts,
       kind: 'startedUnverified',
-      reply,
       terminal,
       aborted: runtime.signal?.aborted === true,
       error,

@@ -2,6 +2,7 @@ import { expect } from 'vitest';
 
 import { foregroundArgv } from '../src/hc/hc.js';
 import type {
+  PiLaunchResult,
   launchPiSession,
   launchPiSessionRightOf,
   startPiSession,
@@ -27,6 +28,12 @@ export const readbackCall = (terminal: string): ExecCall => ({
   commandArguments: ['get', '--json', '--', terminal],
   signal: anyAbortSignal(),
 });
+
+export const launchError = (result: PiLaunchResult): unknown =>
+  result.kind === 'completed' ? undefined : result.error;
+
+export const launchModel = (result: PiLaunchResult): string | undefined =>
+  result.kind === 'completed' ? result.model : undefined;
 
 const commonRequest = (root: string, readForegroundArgv: ReadForegroundArgv): CommonRequest => ({
   folder: root,
