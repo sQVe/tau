@@ -1012,25 +1012,9 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   // A call that is not a call statement clears nothing, so every value its function may write only
   // adds a possible global.
-  const addEffectValues = (effect: FunctionEffect): void => {
-    for (const [target, path] of effect.definite) {
-      addPossible(target, path);
-    }
-
-    for (const [target, path] of effect.settled) {
-      addPossible(target, path);
-    }
-
-    for (const [target, globals] of effect.possible) {
-      for (const path of globals) {
-        addPossible(target, path);
-      }
-    }
-  };
-
-  // A call statement runs its function's writes. Only a statement that runs unconditionally makes
-  // them definite, and only an awaited call completes a write that ran after the function suspended.
-  const applyStatementEffect = (
+  // A call runs its function's writes. Only a call that runs unconditionally makes them definite,
+  // and only an awaited call completes a write that ran after the function suspended.
+  const applyCallEffect = (
     effect: FunctionEffect,
     definite: boolean,
     settled: boolean,
@@ -1108,9 +1092,13 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     }
 
     const definite = conditionalDepth === 0;
-    const suspended = callSuspension.get(statement.call) ?? currentFrame().suspended;
+    const suspended = callSuspension.get(statement.call);
 
-    applyStatementEffect(effect, definite, definite && statement.awaited, suspended, node.start);
+    if (suspended === undefined) {
+      throw new Error("the call statement would lose its call's suspension");
+    }
+
+    applyCallEffect(effect, definite, definite && statement.awaited, suspended, node.start);
   };
 
   const callExpression = (node: CallExpression): void => {
@@ -1119,7 +1107,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     const effect = effectOfCall(node);
 
     if (effect !== undefined) {
-      addEffectValues(effect);
+      applyCallEffect(effect, false, false, false, node.start);
     }
   };
 
