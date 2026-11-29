@@ -1,8 +1,8 @@
 import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
 import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis/wrapperAnalysis.js';
 import {
+  discardsTarget,
   isDescriptor,
-  isDevNull,
   streamsOf,
   targetOf,
   terminal,
@@ -341,16 +341,6 @@ const stdoutTargetOf = (scope: CompoundScope, index: number): StreamTarget => {
   return targetOf(streamsOf(command, enclosingOf(scope, index)), 1);
 };
 
-// A stream ends in a target that discards it, so an element that redirects its stdout there cannot
-// pass the stream on.
-const discardsStream = (target: StreamTarget | undefined): boolean => {
-  if (target?.kind === 'closed') {
-    return true;
-  }
-
-  return target?.kind === 'file' && isDevNull(target.path);
-};
-
 // A command in a pipeline writes to the next element. The element that leaves the pipeline decides
 // where the merged stream goes, and an element that discards its own stdout ends the chain. A middle
 // element that redirects its stdout may still read the stream it receives, so neither its own target
@@ -382,7 +372,7 @@ export const pipelineStdout = (scope: CompoundScope, index: number): StreamTarge
     if (changesStdout) {
       const elementStdout = stdoutTargetOf(scope, target);
 
-      return discardsStream(elementStdout) ? elementStdout : unknownTarget;
+      return discardsTarget(elementStdout) ? elementStdout : unknownTarget;
     }
 
     target = next;
