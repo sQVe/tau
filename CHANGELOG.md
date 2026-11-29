@@ -1,5 +1,15 @@
 # tau
 
+## 1.6.10
+
+### Patch Changes
+
+- [#881](https://github.com/sQVe/tau/pull/881)
+  [`37a05f8`](https://github.com/sQVe/tau/commit/37a05f8e3f3848c2398fe47f35269bc95a50f88b) Thanks
+  [@sQVe](https://github.com/sQVe)! - Run the full check and mutation check through the checkout's
+  mise config when it has one and mise is on `PATH`. The configured command stays the check
+  identity, so saved passing records still match.
+
 ## 1.6.9
 
 ### Patch Changes
