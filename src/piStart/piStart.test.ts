@@ -14,6 +14,7 @@ import {
 import { createHerdrAppFake } from '../../tests/herdrAppFake.js';
 import type { HerdrAppKey } from '../../tests/herdrAppFake.js';
 import {
+  launchError,
   launchRequest,
   paneRequest,
   readbackCall,
@@ -732,7 +733,7 @@ it('a nonzero launch exit returns no terminal and the launcher error', async () 
     launchRequest(root, readerFor(fake, root)),
   );
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(result).toMatchObject({ kind: 'failed' });
   expect(result.terminal).toBeUndefined();
@@ -759,7 +760,7 @@ it('a nonzero launch exit that names a terminal keeps the terminal and the launc
     launchRequest(root, readerFor(fake, root)),
   );
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(result).toMatchObject({ kind: 'failed', terminal: 't-new' });
   expect(error).toBeInstanceOf(Error);
@@ -786,7 +787,7 @@ it('a killed launch returns no terminal and the launcher error', async () => {
     launchRequest(root, readerFor(fake, root)),
   );
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(result).toMatchObject({ kind: 'failed' });
   expect(result.terminal).toBeUndefined();
@@ -866,7 +867,7 @@ it('a launch normalizes a non-Error cancellation from the creation command', asy
     launchRequest(root, readerFor(fake, root)),
   );
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(result).toMatchObject({ kind: 'failed' });
   expect(error).toBeInstanceOf(Error);
@@ -894,7 +895,7 @@ it('a launch cancelled during the model readback reports the cancellation', asyn
     launchRequest(root, readerFor({ ...fake, exec }, root)),
   );
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(result).toMatchObject({ kind: 'startedUnverified', aborted: true });
   expect(error).toBeInstanceOf(StartedTabError);
@@ -991,7 +992,7 @@ it('a right-of launch readback failure names the created pane', async () => {
 
   expect(result).toMatchObject({ kind: 'startedUnverified', terminal: 't-new', aborted: false });
 
-  const error = result.kind === 'completed' ? undefined : result.error;
+  const error = launchError(result);
 
   expect(error).toBeInstanceOf(StartedTabError);
 
