@@ -299,6 +299,12 @@ it('does not report a member call on a local object', () => {
   expect(impurities('src/pure/decide.ts', parameterSource, testRegistry)).toEqual([]);
 });
 
+it('does not report a member call on an undeclared root that is not a global object', () => {
+  const source = 'export const go = () => navigator.fetch("x");\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report a member call on a local that shadows a global object', () => {
   const source = 'const globalThis = { fetch: () => 1 };\nglobalThis.fetch("x");\n';
 
