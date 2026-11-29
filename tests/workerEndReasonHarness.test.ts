@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
-import { readWorkerEndReason, workerEndReason } from './workerEndReason.js';
+import { readWorkerEndReason, workerEndReason } from './workerEndReasonHarness.js';
 
 const sessionText = (entries: readonly unknown[]): string =>
   entries.map((entry) => JSON.stringify(entry)).join('\n');
@@ -24,12 +24,12 @@ const table = [
   {
     name: 'names the error of the last run',
     session: sessionText([runError('No more faux responses queued')]),
-    reason: 'Its last run ended with error: No more faux responses queued',
+    reason: 'A run ended with error: No more faux responses queued',
   },
   {
     name: 'names an aborted run without an error message',
     session: sessionText([message({ role: 'assistant', stopReason: 'aborted' })]),
-    reason: 'Its last run ended with aborted.',
+    reason: 'A run ended with aborted.',
   },
   {
     name: 'names a failed tool call with its text',
@@ -52,6 +52,18 @@ const table = [
     reason: 'Its bash call failed: the second',
   },
   {
+    name: 'keeps a failure the worker recovered from',
+    session: sessionText([
+      failure({ content: 'the recovered failure' }),
+      message({
+        role: 'assistant',
+        stopReason: 'stop',
+        content: [{ type: 'text', text: 'Done.' }],
+      }),
+    ]),
+    reason: 'Its bash call failed: the recovered failure',
+  },
+  {
     name: 'ignores a run that ended well',
     session: sessionText([
       message({ role: 'user', content: 'Start the assigned work.' }),
@@ -70,14 +82,19 @@ const table = [
     reason: 'Its session holds no message, so it stopped before its first turn.',
   },
   {
+    name: 'names a session file whose lines are unreadable',
+    session: 'not a session',
+    reason: 'Its session file holds no readable message.',
+  },
+  {
     name: 'skips a malformed line',
     session: `{'not json'}\n${JSON.stringify(runError('readable'))}`,
-    reason: 'Its last run ended with error: readable',
+    reason: 'A run ended with error: readable',
   },
   {
     name: 'flattens the reason to one line',
     session: sessionText([runError('line one\n\nline two')]),
-    reason: 'Its last run ended with error: line one line two',
+    reason: 'A run ended with error: line one line two',
   },
 ] as const;
 
@@ -88,7 +105,7 @@ it.each(table)('$name', ({ session, reason }) => {
 it('shortens a long reason and keeps its start', () => {
   const reason = workerEndReason(sessionText([runError('x'.repeat(1000))]));
 
-  expect(reason?.startsWith('Its last run ended with error: xxx')).toBe(true);
+  expect(reason?.startsWith('A run ended with error: xxx')).toBe(true);
   expect(reason?.endsWith('...')).toBe(true);
   expect(reason?.length).toBeLessThan(500);
 });
@@ -106,7 +123,7 @@ it('reads the reason from a saved session file', async () => {
   const file = sessionFile(sessionText([runError('the saved failure')]));
 
   await expect(readWorkerEndReason(file)).resolves.toBe(
-    'Its last run ended with error: the saved failure',
+    'A run ended with error: the saved failure',
   );
 });
 
@@ -116,8 +133,8 @@ it('gives no reason for a missing session file', async () => {
   await expect(readWorkerEndReason(join(directory, 'missing.jsonl'))).resolves.toBeUndefined();
 });
 
-it('gives no reason for a session file without entries', async () => {
+it('names a session file whose lines are unreadable', async () => {
   await expect(readWorkerEndReason(sessionFile('not a session'))).resolves.toBe(
-    'Its session holds no message, so it stopped before its first turn.',
+    'Its session file holds no readable message.',
   );
 });

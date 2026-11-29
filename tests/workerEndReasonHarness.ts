@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
+import { parseEntries } from '../src/improvement/transcript.js';
 import { isRecord, text } from '../src/schema/schema.js';
 
 const reasonLimit = 400;
@@ -40,8 +41,8 @@ const messageReason = (message: Record<string, unknown>): string | undefined => 
     const detail = text(message['errorMessage']);
 
     return detail === undefined
-      ? `Its last run ended with ${stopped}.`
-      : `Its last run ended with ${stopped}: ${detail}`;
+      ? `A run ended with ${stopped}.`
+      : `A run ended with ${stopped}: ${detail}`;
   }
 
   if (message['role'] !== 'toolResult' || message['isError'] !== true) {
@@ -66,34 +67,29 @@ const isMessageEntry = (entry: unknown): boolean => isRecord(entry) && entry['ty
 
 const noTurnReason = 'Its session holds no message, so it stopped before its first turn.';
 
+const unreadableReason = 'Its session file holds no readable message.';
+
 // Report the last failure in the session: the run either stopped on it or recovered from it before
 // the worker ended.
 export const workerEndReason = (sessionText: string): string | undefined => {
-  let sawMessage = false;
+  const { entries, malformedLines } = parseEntries(sessionText);
 
-  for (const line of sessionText.split('\n').toReversed()) {
-    if (line.trim() === '') {
-      continue;
-    }
+  const failure = entries
+    .toReversed()
+    .map(entryReason)
+    .find((reason) => reason !== undefined);
 
-    let entry: unknown;
-
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-
-    sawMessage ||= isMessageEntry(entry);
-
-    const reason = entryReason(entry);
-
-    if (reason !== undefined) {
-      return limited(flattened(reason));
-    }
+  if (failure !== undefined) {
+    return limited(flattened(failure));
   }
 
-  return sawMessage ? undefined : noTurnReason;
+  if (entries.some(isMessageEntry)) {
+    return undefined;
+  }
+
+  const turnReason = malformedLines === 0 ? noTurnReason : unreadableReason;
+
+  return turnReason;
 };
 
 export const readWorkerEndReason = async (sessionFile: string): Promise<string | undefined> => {

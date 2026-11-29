@@ -19,7 +19,7 @@ import { skillTools } from '../src/skillTools.js';
 import { initializeRepository } from './gitRepository.js';
 import type { HcSession } from './hcSessionHarness.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
-import { readWorkerEndReason } from './workerEndReason.js';
+import { readWorkerEndReason } from './workerEndReasonHarness.js';
 
 type Removal = () => Promise<void> | void;
 

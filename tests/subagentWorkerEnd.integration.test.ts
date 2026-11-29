@@ -3,6 +3,8 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { startHcSession } from './hcSessionHarness.js';
 import { launchWorkerSession, waitForReport } from './subagentSessionHarness.js';
 
+// Each test starts a real hc session and a worker process, so the budget covers process startup
+// on a loaded machine.
 vi.setConfig({ testTimeout: 120_000 });
 
 const exitBeforeReporting = { source: 'process.exit(1);\n' };
