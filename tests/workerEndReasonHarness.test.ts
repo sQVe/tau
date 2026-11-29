@@ -82,7 +82,7 @@ const table = [
     reason: 'Its session holds no message, so it stopped before its first turn.',
   },
   {
-    name: 'names a session file whose lines are unreadable',
+    name: 'names a session whose lines are unreadable',
     session: 'not a session',
     reason: 'Its session file holds no readable message.',
   },
@@ -133,7 +133,7 @@ it('gives no reason for a missing session file', async () => {
   await expect(readWorkerEndReason(join(directory, 'missing.jsonl'))).resolves.toBeUndefined();
 });
 
-it('names a session file whose lines are unreadable', async () => {
+it('names a saved session file whose lines are unreadable', async () => {
   await expect(readWorkerEndReason(sessionFile('not a session'))).resolves.toBe(
     'Its session file holds no readable message.',
   );
