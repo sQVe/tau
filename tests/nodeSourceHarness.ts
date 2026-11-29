@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { errorMessage } from '../src/errors.ts';
+import { isRecord } from '../src/schema/schema.ts';
 
 export interface NodeSourceResult {
   stdout: string;
@@ -17,8 +18,7 @@ const sourceTimeout = 20_000;
 
 // A failing source must still report its output and cause, so this never throws.
 const readFailure = (error: unknown): NodeSourceResult => {
-  const fields =
-    typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : {};
+  const fields = isRecord(error) ? error : {};
 
   const { stdout, stderr, code, signal } = fields;
 
