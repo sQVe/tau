@@ -13,7 +13,8 @@ import { hasErrorCode, isMissingFile } from '../../errors.js';
 import { gitEnvironment } from '../../git.js';
 import { readTextWithinSync } from '../../record.js';
 import { parseShellCommands, quoteShellArgument } from '../../shell/shell.js';
-import type { ShellCommand, ShellInput } from '../../shell/shell.js';
+import type { ShellCommand } from '../../shell/shell.js';
+import { streamsOf, targetOf, terminal } from '../../shell/shellStreams.js';
 import { splitEnvString } from '../../wrapperAnalysis/envSplitString.js';
 import { matchesOption, optionValue } from './optionValue.js';
 import { isOptionWord, shellMode } from './shellMode.js';
@@ -118,11 +119,6 @@ type ShebangInterpreter =
   | { readonly kind: 'named'; readonly name: string }
   | { readonly kind: 'unnamed' }
   | { readonly kind: 'unreadable' };
-
-interface InputSlot {
-  readonly input: ShellInput;
-  readonly index: number;
-}
 
 export const commitGuardReason =
   'Blocked git commit via bash. Use the `commit` tool instead. To amend the last commit when it is not a merge or root commit, run `git reset --soft HEAD~1`, then call `commit` with the files of both changes. To fix up an older commit, call `commit` with the `fixup` field (kind `fixup`, `squash`, or `amend`) for the fix, then run `GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>`.';
@@ -623,56 +619,6 @@ const readFileFacts = (path: string, failClosed: boolean): NamedFileFacts => {
   }
 };
 
-const normalizeDescriptor = (descriptor: string | undefined): string =>
-  String(Number(descriptor ?? '0'));
-
-// Redirections apply in order, and `<&N` copies the target of descriptor N at that point. A copy
-// keeps the slot of the input it copies, so a heredoc body still matches its own redirection.
-const effectiveInput = (inputs: ShellInput[]): InputSlot | undefined => {
-  const open = new Map<string, InputSlot>();
-  let stdin: InputSlot | undefined;
-
-  for (const [index, input] of inputs.entries()) {
-    const descriptor = normalizeDescriptor(input.descriptor);
-
-    if (input.kind === 'duplicate') {
-      const copied = open.get(normalizeDescriptor(input.target));
-
-      if (copied === undefined) {
-        continue;
-      }
-
-      open.set(descriptor, copied);
-
-      if (descriptor === '0') {
-        stdin = copied;
-      }
-
-      continue;
-    }
-
-    const slot = { input, index };
-
-    open.set(descriptor, slot);
-
-    if (descriptor === '0') {
-      stdin = slot;
-    }
-  }
-
-  return stdin;
-};
-
-// A heredoc body reaches its command in source order, so the body at the same position as the
-// heredoc redirection feeds standard input.
-const heredocBodyFor = (command: ShellCommand, slot: InputSlot): string | undefined => {
-  const position = command.inputs
-    .slice(0, slot.index + 1)
-    .filter((input) => input.kind === 'heredoc').length;
-
-  return command.heredocs[position - 1]?.body;
-};
-
 const isInterpreter = (word: string) => shellInterpreters.has(commandName(word));
 
 const takesOptionValue = (word: string, options: ReadonlySet<string>): boolean => {
@@ -945,37 +891,32 @@ const evalOperandCode = (words: string[]): string[] => {
 };
 
 // A shell reads its code from a file, from inline code, or from standard input. A heredoc on
-// standard input is shell code; a here-string is too.
+// standard input is shell code; a here-string is too. Standard input this guard leaves at the
+// terminal, closes, or opens for writing only carries no code. A pipeline that feeds standard input
+// is not modeled here, so `cat script.sh | bash` is not read by this guard.
 const inputSources = (
   command: ShellCommand,
   mode: Extract<ShellMode, { kind: 'stdin' }>,
 ): InterpreterSources => {
-  const stdin = effectiveInput(command.inputs);
+  const stdin = targetOf(streamsOf(command, new Map([[0, terminal]])), 0);
 
-  if (stdin === undefined) {
-    return { kind: 'sources', files: [], code: mode.codes };
+  if (stdin.kind === 'text') {
+    return { kind: 'sources', files: [], code: [...mode.codes, stdin.text] };
   }
 
-  if (stdin.input.kind === 'heredoc') {
-    const body = heredocBodyFor(command, stdin);
+  const writeOnlyFile = stdin.kind === 'file' && stdin.access === 'writeOnly';
 
-    if (body === undefined) {
-      return { kind: 'unreadable' };
-    }
-
-    return { kind: 'sources', files: [], code: [...mode.codes, body] };
+  if (stdin.kind === 'file' && !writeOnlyFile) {
+    // An expansion anywhere in the path can name any file, so the guard cannot read its content.
+    return expandsAnywhere(stdin.path)
+      ? { kind: 'unreadable' }
+      : { kind: 'sources', files: [stdin.path], code: mode.codes };
   }
 
-  if (stdin.input.kind === 'hereString') {
-    return { kind: 'sources', files: [], code: [...mode.codes, stdin.input.target] };
-  }
+  // A kind this guard does not name fails closed, so a new target kind cannot carry code unread.
+  const carriesNoCode = stdin.kind === 'terminal' || stdin.kind === 'closed' || writeOnlyFile;
 
-  // An expansion anywhere in the path can name any file, so the guard cannot read its content.
-  if (expandsAnywhere(stdin.input.target)) {
-    return { kind: 'unreadable' };
-  }
-
-  return { kind: 'sources', files: [stdin.input.target], code: mode.codes };
+  return carriesNoCode ? { kind: 'sources', files: [], code: mode.codes } : { kind: 'unreadable' };
 };
 
 // The first operand after a command's options. `--` ends option scanning, so the word after it is

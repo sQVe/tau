@@ -231,6 +231,7 @@ export const pureModules = [
   'src/shell/shellIdentifiers.ts',
   'src/shell/shellRedirection.ts',
   'src/shell/shellScript.ts',
+  'src/shell/shellStreams.ts',
   'src/tabName.ts',
   'src/terminalText.ts',
   'src/verification/freshness.ts',
