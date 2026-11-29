@@ -18,6 +18,10 @@ import {
 } from './fixtures/commitTool.js';
 import { createCommitTool } from './tool.js';
 
+// Message-hook cases start up to 32 processes: 30 Git processes and two hook scripts; the NUL
+// case starts none.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 vi.mock(import('node:fs/promises'), async (importOriginal) => {
   const original = await importOriginal();
 

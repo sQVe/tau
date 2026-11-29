@@ -13,6 +13,9 @@ import { commitGuardReason, guardToolCall, namedFileVerdict } from './guard.js';
 import type { NamedFileFacts, NamedFileVerdict } from './guard.js';
 import { maximumBraceDepth } from './shellMode.js';
 
+// Commit-extension cases start up to 34 Git processes; the guard cases start none.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const guard = (event: ToolCallEvent, cwd = process.cwd()) => guardToolCall(event, { cwd });
 
 // The lint rule accepts this name as an assertion, so each test keeps one call.

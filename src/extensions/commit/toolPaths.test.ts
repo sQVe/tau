@@ -3,7 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import {
@@ -11,6 +11,9 @@ import {
   executeCommit,
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
+
+// Path-request cases start up to 23 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 describe('commit path requests', () => {
   it.each(['.', 'sub'])('commits both paths of a staged rename from %s', async (directory) => {

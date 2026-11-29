@@ -3,7 +3,7 @@ import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import type { GitResult } from '../../git.js';
@@ -14,6 +14,9 @@ import {
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
 import type { CommitInput } from './validation.js';
+
+// Failed HEAD read cases start up to 17 processes: 16 Git processes and one hook script.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const singleGroup: CommitInput = { groups: [{ files: ['a.txt'], subject: 'feat: a' }] };
 

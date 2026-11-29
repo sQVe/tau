@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import { runGit } from '../../git.js';
@@ -9,6 +9,9 @@ import {
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
 import { createCommitTool } from './tool.js';
+
+// Target-race cases start up to 36 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 it('rejects a target removed from history before the snapshot and restores the index', async () => {
   const directory = await createTemporaryRepository();

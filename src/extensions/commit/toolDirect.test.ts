@@ -3,7 +3,7 @@ import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import { runGit } from '../../git.js';
@@ -16,6 +16,10 @@ import {
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
 import { createCommitTool } from './tool.js';
+
+// Staging cases start up to 27 processes: 25 Git processes, one hook script and one Git
+// process the hook starts; the fake-runner case starts none.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 describe('direct commit staging', () => {
   it('stops and unstages when Git staging is killed despite a zero exit code', async () => {
