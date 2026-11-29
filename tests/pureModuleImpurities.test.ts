@@ -291,6 +291,26 @@ it('reports a global effect member called through a global object', () => {
   ]);
 });
 
+it('reports a global effect member read through a global object', () => {
+  const source =
+    'export const read = () => {\n  const now = globalThis.Date.now;\n  const env = globalThis.process.env;\n  const random = globalThis.Math.random;\n  const id = globalThis.crypto.randomUUID;\n  const clock = globalThis.performance.now;\n  return [now, env, random, id, clock];\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+    'src/pure/decide.ts:3: process.env',
+    'src/pure/decide.ts:4: Math.random',
+    'src/pure/decide.ts:5: crypto.randomUUID',
+    'src/pure/decide.ts:6: performance.now',
+  ]);
+});
+
+it('does not report an effect member read on a local object', () => {
+  const source =
+    'const clock = { Date: { now: 1 }, process: { env: {} }, Math: { random: 1 }, crypto: { randomUUID: 1 }, performance: { now: 1 } };\nexport const read = () => {\n  const now = clock.Date.now;\n  const env = clock.process.env;\n  const random = clock.Math.random;\n  const id = clock.crypto.randomUUID;\n  const tick = clock.performance.now;\n  return [now, env, random, id, tick];\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report a member call on a local object', () => {
   const objectSource = 'const handlers = { fetch: () => 1 };\nhandlers.fetch("x");\n';
   const parameterSource = 'export const go = (handlers) => handlers.fetch("x");\n';
