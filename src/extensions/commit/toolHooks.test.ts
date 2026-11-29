@@ -3,7 +3,7 @@ import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import { runGit } from '../../git.js';
@@ -15,6 +15,10 @@ import {
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
 import { createCommitTool } from './tool.js';
+
+// Hook-outcome cases start up to 37 processes: 34 Git processes, two hook scripts and one Git
+// process a hook starts.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const installHook = async (directory: string, name: string, script: string) => {
   const path = `.git/hooks/${name}`;

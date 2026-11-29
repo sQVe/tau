@@ -12,6 +12,9 @@ import {
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
 
+// Inherited-environment cases start up to 24 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 it('keeps commit objects in the working repository when GIT_OBJECT_DIRECTORY is inherited', async ({
   onTestFinished,
 }) => {

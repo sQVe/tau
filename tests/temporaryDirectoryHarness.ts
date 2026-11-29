@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll } from 'vitest';
+
+import { errorCode, errorMessage } from '../src/errors.ts';
 
 type Cleanup = () => Promise<void> | void;
 
@@ -11,6 +13,11 @@ export type SuiteCleanup = (cleanup: Cleanup) => void;
 interface HarnessState {
   trackedDirectories: Set<string>;
   handlersInstalled: boolean;
+}
+
+interface RemovalFailure {
+  directory: string;
+  error: unknown;
 }
 
 // A test file that resets modules loads a fresh copy of this module in the same process. The state
@@ -29,13 +36,38 @@ sharedState[stateKey] = state;
 const trackedDirectories = state.trackedDirectories;
 const handledSignals = ['SIGHUP', 'SIGINT', 'SIGTERM'] as const;
 
+const describeRemovalFailure = ({ directory, error }: RemovalFailure): string => {
+  const code = errorCode(error);
+  const message = errorMessage(error);
+  const reason = code === undefined ? message : `${code}: ${message}`;
+
+  return `Could not remove tracked temporary directory ${JSON.stringify(directory)}: ${reason}`;
+};
+
+const reportRemovalFailures = (failures: RemovalFailure[]): void => {
+  const message = `${failures.map(describeRemovalFailure).join('\n')}\n`;
+
+  try {
+    writeSync(process.stderr.fd, message);
+  } catch {
+    // No channel remains when stderr is closed, and a throw in an exit or signal handler would
+    // change the exit code or stop the signal from being raised again.
+  }
+};
+
 const removeTrackedDirectories = (): void => {
+  const failures: RemovalFailure[] = [];
+
   for (const directory of trackedDirectories) {
     try {
       rmSync(directory, { recursive: true, force: true });
-    } catch {
-      // The process is leaving; a directory that cannot be removed stays.
+    } catch (error) {
+      failures.push({ directory, error });
     }
+  }
+
+  if (failures.length > 0) {
+    reportRemovalFailures(failures);
   }
 };
 

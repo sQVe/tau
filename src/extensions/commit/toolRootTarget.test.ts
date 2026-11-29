@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import {
@@ -10,6 +10,9 @@ import {
   runCommand,
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
+
+// The root-target case starts up to 28 processes: 27 Git processes and one env process.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 it('folds a fixup into a root target without a base commit', async () => {
   const directory = await createTemporaryRepository();
