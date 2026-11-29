@@ -428,6 +428,7 @@ describe('parseShellCommands', () => {
     const nested = `${'$('.repeat(depth)}a${')'.repeat(depth)}`;
 
     expect(parseShell(nested)).toEqual({ kind: 'tooDeep' });
+    expect(parseShell('${'.repeat(depth))).toEqual({ kind: 'tooDeep' });
     expect(parseShell('echo "')).toEqual({ kind: 'unparseable' });
   });
 

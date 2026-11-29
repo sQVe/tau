@@ -254,15 +254,13 @@ it('installs once when a proxy read returns a fresh delegating function', () => 
 it('keeps the install when a later read of registerTool fails', () => {
   const registered: unknown[] = [];
   let stored = (tool: unknown): unknown => registered.push(tool);
-  let reads = 0;
+  let readable = true;
   const api = {} as ExtensionAPI;
 
   Object.defineProperty(api, 'registerTool', {
     configurable: true,
     get: () => {
-      reads += 1;
-
-      if (reads > 2) {
+      if (!readable) {
         throw new Error('read failed');
       }
 
@@ -274,6 +272,7 @@ it('keeps the install when a later read of registerTool fails', () => {
   });
 
   strictToolRegistration(api);
+  readable = false;
 
   expect(() => {
     strictToolRegistration(api);

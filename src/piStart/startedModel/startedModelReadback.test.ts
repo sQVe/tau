@@ -451,7 +451,6 @@ it('keeps the non-Pi foreground budget across an intermittent read failure', asy
 });
 
 it('keeps the caller deadline when a read failure is followed by read timeouts', async () => {
-  const startedAt = Date.now();
   let settledAt = 0;
   let reads = 0;
 
@@ -464,6 +463,8 @@ it('keeps the caller deadline when a read failure is followed by read timeouts',
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
 
   try {
+    const startedAt = Date.now();
+
     const reading = readStartedModel({
       readForegroundArgv: read,
       terminal: 't-new',
@@ -494,7 +495,7 @@ it('keeps the caller deadline when a read failure is followed by read timeouts',
 
     expect(outcome).toBeInstanceOf(Error);
     expect((outcome as Error).message).toContain('The started model on terminal t-new is unknown');
-    expect(settledAt - startedAt).toBeGreaterThanOrEqual(30_000);
+    expect(settledAt - startedAt).toBe(30_000);
   } finally {
     vi.useRealTimers();
   }
