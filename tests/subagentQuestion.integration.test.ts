@@ -10,6 +10,7 @@ import type { Assignment } from '../src/extensions/subagents/assignment.js';
 import type { DeadlineWatchdog } from '../src/extensions/subagents/deadlineWatchdog.js';
 import { registerWorkerScan } from '../src/extensions/subagents/subagents.js';
 import { createWorkerDelivery } from '../src/extensions/subagents/workerDelivery.js';
+import type { FailedRemoval } from '../src/extensions/subagents/workerFolderSweep.js';
 import { createWorkerScan } from '../src/extensions/subagents/workerScan.js';
 import type { WorkerScan } from '../src/extensions/subagents/workerScan.js';
 import { get } from '../src/hc/hc.js';
@@ -124,6 +125,9 @@ const completionTracked = (scan: WorkerScan) => {
       },
       clear: () => undefined,
       drain: () => scan.drain(),
+      queueRemoval: (removal: FailedRemoval) => {
+        scan.queueRemoval(removal);
+      },
     },
     settled: () => last,
   };
@@ -194,7 +198,11 @@ it('shows a real worker question once and carries the subagent_answer reply into
     ),
   );
 
-  registerWorkerScan(pi, tracked.scan, { start: () => undefined, stop: () => undefined });
+  registerWorkerScan(pi, tracked.scan, {
+    start: () => undefined,
+    stop: () => undefined,
+    request: () => undefined,
+  });
 
   const compact = handlers.get('session_compact');
 

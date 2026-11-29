@@ -29,6 +29,7 @@ const createScan = () => {
     },
     clear: () => undefined,
     drain: () => Promise.resolve(),
+    queueRemoval: () => undefined,
   };
 
   return {
@@ -139,6 +140,39 @@ it('starts a scan when the subscription is ready', async () => {
   await vi.advanceTimersByTimeAsync(0);
 
   expect(scan.calls).toHaveLength(1);
+});
+
+it('starts a scan when a request arrives with a context', async () => {
+  const { scan, watch } = createWatch();
+
+  watch.start(contextOf(() => undefined));
+  watch.request();
+
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(scan.calls).toHaveLength(1);
+});
+
+it('ignores a request before start', async () => {
+  const { scan, watch } = createWatch();
+
+  watch.request();
+
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(scan.calls).toEqual([]);
+});
+
+it('ignores a request after stop', async () => {
+  const { scan, watch } = createWatch();
+
+  watch.start(contextOf(() => undefined));
+  watch.stop();
+  watch.request();
+
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(scan.calls).toEqual([]);
 });
 
 it('does nothing without a manager terminal', () => {

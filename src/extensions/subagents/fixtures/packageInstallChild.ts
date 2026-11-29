@@ -59,4 +59,5 @@ await installWorkerPackages(
     },
   }),
   new AbortController().signal,
+  () => undefined,
 );

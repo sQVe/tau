@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { temporaryTauConfig } from '../../tests/tauConfigHarness.js';
 import { readTauConfig, readUserOnlyKey, warnUnknownTopLevelKeys } from './config.js';
@@ -96,6 +96,35 @@ describe('warnUnknownTopLevelKeys', () => {
     warnUnknownTopLevelKeys(ui, readTauConfig(location).files);
 
     expect(ui.messages).toEqual([]);
+  });
+
+  it('retries an unknown-key warning whose notification threw', ({ onTestFinished }) => {
+    const { location, writeUser } = temporaryTauConfig(onTestFinished, 'tau-config-');
+    const messages: string[] = [];
+
+    const notify = vi
+      .fn<(message: string) => void>()
+      .mockImplementationOnce(() => {
+        throw new Error('notify failed');
+      })
+      .mockImplementation((message) => {
+        messages.push(message);
+      });
+
+    const ui = { notify };
+
+    writeUser({ tddd: {} });
+
+    const warn = () => {
+      warnUnknownTopLevelKeys(ui, readTauConfig(location).files);
+    };
+
+    expect(warn).toThrow('notify failed');
+    warn();
+    warn();
+
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(messages).toHaveLength(1);
   });
 });
 

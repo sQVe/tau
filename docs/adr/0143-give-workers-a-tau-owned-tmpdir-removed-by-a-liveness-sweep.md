@@ -94,6 +94,16 @@ A sweep failure never fails a launch or a scan. The scan reports each error. The
 and the next scan reports it. A folder skipped for the launch grace is removed by the next sweep, so
 no timer is needed.
 
+An abandoned package install reports a snapshot its cleanup kept through the same scan notice, with
+the text `Abandoned worker package install kept its snapshot: <message>`. The cleanup's removal
+messages name the folder and the reason; a refusal or an error it cannot attribute passes on its own
+message. The report waits in an in-memory queue that the scan drains after its own sweep notices,
+and queuing one requests a scan, so it does not wait for a launch or a worker event. The queue keeps
+entries across `clear()` and is lost when the manager process or the extension instance ends. After
+the 24-hour unused window the liveness sweep tries the removal again, and it reports the folder if
+that removal also fails. A folder is reported once per Pi session whichever path finds it first,
+because both use the same notice source and the folder as key.
+
 ## Consequences
 
 ### Positive
@@ -159,3 +169,8 @@ is longer than 46 bytes.
 
 The removal would read the mount table only when `rm` is denied. Rejected because a writable folder
 never triggers the denial, so `rm` deletes the mounted files before any check runs.
+
+### Save the abandoned-install notice in a saved record
+
+The notice would wait in a file, and a later scan would read it. Rejected because the file needs a
+version and fixtures, and it gains only the case where the manager exits before the notice shows.

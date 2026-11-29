@@ -33,6 +33,7 @@ import type { LaunchRuntime } from './launch.js';
 import { checkLaunchEnvironment } from './launchCheck.js';
 import { launchParameters } from './launchParameters.js';
 import { launchModels, requireTrustedProject } from './loadout.js';
+import type { AbandonedSnapshotSink } from './packageInstall.js';
 import { readProfileModels } from './profileModels.js';
 import { listProfiles } from './profiles.js';
 import type { ProfileSummary } from './profiles.js';
@@ -291,6 +292,16 @@ export const registerDeadlineWatchdog = (pi: ExtensionAPI, watchdog: DeadlineWat
   });
 };
 
+export const abandonedSnapshotSink = (
+  scan: WorkerScan,
+  events: EventWatch,
+): AbandonedSnapshotSink => {
+  return (removal) => {
+    scan.queueRemoval(removal);
+    events.request();
+  };
+};
+
 export const registerWorkerScan = (
   pi: ExtensionAPI,
   scan: WorkerScan,
@@ -358,6 +369,7 @@ export default function subagentsExtension(
     // oxlint-disable-next-line node/no-process-env -- the worker keeps the manager's shell setup.
     processEnvironment: process.env,
     refuseCapacity: capacityRefusal.refuse,
+    onAbandonedSnapshot: abandonedSnapshotSink(scan, events),
   });
 
   pi.on('before_agent_start', (event) => {

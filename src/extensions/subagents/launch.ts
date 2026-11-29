@@ -23,7 +23,7 @@ import { briefWithAppUrl } from './launchEnvironment.js';
 import type { LaunchParameters } from './launchParameters.js';
 import { resolveLoadout } from './loadout.js';
 import { installWorkerPackages } from './packageInstall.js';
-import type { WorkerPackageManager } from './packageInstall.js';
+import type { AbandonedSnapshotSink, WorkerPackageManager } from './packageInstall.js';
 import {
   missingPackagePath,
   missingPackagePathError,
@@ -60,6 +60,7 @@ export interface LaunchRuntime {
   refuseCapacity?: (() => void) | undefined;
   readSkillTools?: (() => SkillTools | undefined) | undefined;
   sweepFolders?: ((starting: StartingWorker) => Promise<unknown>) | undefined;
+  onAbandonedSnapshot: AbandonedSnapshotSink;
   packageManager?: (loadout: Assignment['loadout']) => WorkerPackageManager;
   buildCommand?: (
     sessionFile: string,
@@ -653,6 +654,7 @@ export const executeLaunch = async (
         loadout,
         packageManager,
         signal ?? new AbortController().signal,
+        runtime.onAbandonedSnapshot,
         snapshotDirectory,
       );
 

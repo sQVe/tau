@@ -849,7 +849,11 @@ it('cancels a pending discovery retry at session shutdown', async () => {
 
   const scanner = scanFor(hc, steps.delivery, steps.deadline);
 
-  registerWorkerScan(fake.pi, scanner, { start: () => undefined, stop: () => undefined });
+  registerWorkerScan(fake.pi, scanner, {
+    start: () => undefined,
+    stop: () => undefined,
+    request: () => undefined,
+  });
 
   await scanner.scan(steps.context);
 

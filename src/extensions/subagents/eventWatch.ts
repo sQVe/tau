@@ -14,6 +14,7 @@ export type EventWatchContext = Pick<
 export interface EventWatch {
   start: (context: EventWatchContext) => void;
   stop: () => void;
+  request: () => void;
 }
 
 export const createEventWatch = (subscribe: SubscribeEvents, scan: WorkerScan): EventWatch => {
@@ -153,6 +154,13 @@ export const createEventWatch = (subscribe: SubscribeEvents, scan: WorkerScan): 
       stopped = true;
       pending = false;
       clearConnection();
+    },
+    request: () => {
+      if (stopped) {
+        return;
+      }
+
+      requestScan();
     },
   };
 };

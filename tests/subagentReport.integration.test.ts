@@ -228,6 +228,9 @@ it('delivers one worker report through the real hc event watch', async () => {
       scan.clear();
     },
     drain: () => scan.drain(),
+    queueRemoval: (removal) => {
+      scan.queueRemoval(removal);
+    },
   };
 
   const watch = createEventWatch(subscribeEvents, trackedScan);

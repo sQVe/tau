@@ -8,13 +8,17 @@ import type { PackageManager, ResolvedPaths } from '@earendil-works/pi-coding-ag
 
 import { errorMessage } from '../../errors.js';
 import { withFileLock } from '../../fileLock/fileLock.js';
+import { decideAbandonedSnapshotNotice } from './abandonedSnapshotNotice.js';
 import {
   removeSnapshotDirectory,
   snapshotDirectoryFor,
   snapshotPackageRoot,
 } from './packageSnapshot.js';
 import type { Loadout } from './types.js';
+import type { FailedRemoval } from './workerFolderSweep.js';
 import { isLocalPackage, packagesToLoad } from './workerPackages.js';
+
+export type AbandonedSnapshotSink = (removal: FailedRemoval) => void;
 
 export interface WorkerPackage {
   source: string;
@@ -115,10 +119,22 @@ const withInstallLock = async <Value>(
   );
 };
 
+const reportAbandonedSnapshot = (
+  facts: { folder: string; message: string | undefined },
+  sink: AbandonedSnapshotSink,
+): void => {
+  const removal = decideAbandonedSnapshotNotice(facts);
+
+  if (removal !== undefined) {
+    sink(removal);
+  }
+};
+
 const installPackage = async (
   manager: WorkerPackageManager,
   target: { source: string; agentDirectory: string; snapshotDirectory: string },
   signal: AbortSignal,
+  onAbandonedSnapshot: AbandonedSnapshotSink,
 ): Promise<WorkerPackage> => {
   const { source, agentDirectory, snapshotDirectory } = target;
 
@@ -177,11 +193,25 @@ const installPackage = async (
     return await untilAborted(work, signal, source);
   } catch (error) {
     if (error instanceof InstallStoppedError) {
-      // An abandoned install may still copy. Remove the snapshot only after the copy settles.
-      void work
-        .finally(() => {
-          removeSnapshotDirectory(cleanup).catch(() => undefined);
-        })
+      // An abandoned install may still copy. Remove the snapshot only after the copy settles, and
+      // report a folder the cleanup kept, since the launch no longer waits for it.
+      const cleanupWork = work.catch(() => undefined).then(() => removeSnapshotDirectory(cleanup));
+
+      void cleanupWork
+        .then(
+          (message) => {
+            reportAbandonedSnapshot({ folder: snapshotDirectory, message }, onAbandonedSnapshot);
+          },
+          (cleanupError: unknown) => {
+            reportAbandonedSnapshot(
+              {
+                folder: snapshotDirectory,
+                message: `Could not remove temporary folder ${snapshotDirectory}: ${errorMessage(cleanupError)}`,
+              },
+              onAbandonedSnapshot,
+            );
+          },
+        )
         .catch(() => undefined);
 
       throw error;
@@ -204,6 +234,7 @@ export const installWorkerPackages = async (
   loadout: Loadout,
   packageManager: (loadout: Loadout) => WorkerPackageManager,
   signal: AbortSignal,
+  onAbandonedSnapshot: AbandonedSnapshotSink,
   snapshotDirectory = snapshotDirectoryFor(loadout.agentDirectory, randomUUID()),
 ): Promise<WorkerPackage[]> => {
   if (loadout.packages.length === 0) {
@@ -228,6 +259,7 @@ export const installWorkerPackages = async (
       manager,
       { source, agentDirectory: loadout.agentDirectory, snapshotDirectory },
       signal,
+      onAbandonedSnapshot,
     );
 
     packages.push(installed);

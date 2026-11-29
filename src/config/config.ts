@@ -166,8 +166,9 @@ export const forgetReportedWarnings = (ui: ConfigWarnings): void => {
   reportedBySession.delete(ui);
 };
 
-// Notifies once per session for each file and `key`. A changed message under the same key is not
-// reported again, so put what makes a problem new into the key.
+// Notifies once per session for each file and `key`, after the notice shows. A failed notice is
+// tried again. A changed message under the same key is not reported again, so put what makes a
+// problem new into the key.
 export const notifyOnce = (
   ui: ConfigWarnings,
   source: string,
@@ -182,8 +183,8 @@ export const notifyOnce = (
     return;
   }
 
-  reported.add(reportedId(source, fresh));
   ui.notify(message, level);
+  reported.add(reportedId(source, fresh));
 };
 
 // Warns once per session for each file and unknown key path in `value`. `known` lists the keys the
@@ -199,8 +200,8 @@ export const warnUnknownKeys = (
   const fresh = unreportedKeys(reported, source, findUnknownKeys(value, known, path));
 
   for (const keyPath of fresh) {
-    reported.add(reportedId(source, keyPath));
     ui.notify(`Tau config ${source}: ${keyPath} is not a known key and was ignored.`, 'warning');
+    reported.add(reportedId(source, keyPath));
   }
 };
 

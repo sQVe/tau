@@ -10,7 +10,11 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ResolvedPaths,
+} from '@earendil-works/pi-coding-agent';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import { savedAssignment } from '../../../tests/deliveryManager.js';
@@ -30,6 +34,7 @@ import type { LaunchRuntime } from './launch.js';
 import type { LaunchParameters } from './launchParameters.js';
 import * as loadouts from './loadout.js';
 import * as packageSnapshot from './packageSnapshot.js';
+import type { FailedRemoval } from './workerFolderSweep.js';
 import { assignmentShortId } from './workerName.js';
 import { scratchDirectoryFor, scratchRootFor } from './workerScratch.js';
 
@@ -181,6 +186,7 @@ const setup = (
     readSkillTools: () => ({}),
     agentDirectory: directory,
     processEnvironment: { PATH: process.env.PATH },
+    onAbandonedSnapshot: () => undefined,
     refuseCapacity,
   };
 
@@ -268,6 +274,7 @@ const uncertainSetup = (
     readSkillTools: () => ({}),
     agentDirectory: directory,
     processEnvironment: { PATH: process.env.PATH },
+    onAbandonedSnapshot: () => undefined,
     buildCommand: () => ['sleep', '60'],
     packageManager: (() => ({
       listConfiguredPackages: () => [],
@@ -1269,6 +1276,67 @@ it('frees the slot and removes the snapshot when the signal aborts after admissi
 
   expect(second.isError).not.toBe(true);
   expect(terminalRun(fake)).toBeDefined();
+});
+
+it('passes a kept abandoned snapshot to the launch sink', async () => {
+  const { runtime } = setup();
+  const install = Promise.withResolvers<ResolvedPaths>();
+  const started = Promise.withResolvers<undefined>();
+  const removals: FailedRemoval[] = [];
+  const source = 'npm:review-package';
+
+  vi.mocked(loadouts.resolveLoadout).mockReturnValue({
+    ...fixtureLoadout(runtime.agentDirectory),
+    packages: [source],
+  });
+
+  runtime.packageManager = () => ({
+    listConfiguredPackages: () => [],
+    resolveExtensionSources: () => {
+      started.resolve(undefined);
+
+      return install.promise;
+    },
+  });
+
+  runtime.onAbandonedSnapshot = (removal) => removals.push(removal);
+
+  vi.mocked(packageSnapshot.removeSnapshotDirectory).mockResolvedValueOnce('kept its snapshot');
+
+  const controller = new AbortController();
+  const launching = launch(runtime, {}, controller.signal);
+
+  await started.promise;
+  controller.abort();
+
+  const result = await launching;
+
+  expect(result.isError).toBe(true);
+  expect(removals).toEqual([]);
+
+  install.resolve({
+    extensions: [
+      {
+        path: source,
+        enabled: true,
+        metadata: {
+          source,
+          scope: 'temporary',
+          origin: 'package',
+          packageRoot: writeFakePackage(runtime.agentDirectory, source),
+        },
+      },
+    ],
+    skills: [],
+    prompts: [],
+    themes: [],
+  });
+
+  await vi.waitFor(() => {
+    expect(removals).toHaveLength(1);
+  });
+
+  expect(removals[0]?.message).toBe('kept its snapshot');
 });
 
 it('frees a confirmed slot when hc removed the child before the next launch', async () => {
