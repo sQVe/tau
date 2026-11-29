@@ -60,7 +60,7 @@ interface FunctionEffect {
 
 // Every member the flow supplies. Deriving the type from `ScopeFacts` makes a new fact a compile error
 // here unless the binding facts supply it.
-export type AliasFlow = Omit<ScopeFacts, 'kindOf' | 'pathOfValue'>;
+type AliasFlow = Omit<ScopeFacts, 'kindOf' | 'pathOfValue'>;
 
 const withinBody = (write: Write, offset: number): boolean =>
   write.body !== undefined && write.body.start <= offset && offset < write.body.end;
