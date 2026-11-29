@@ -2,18 +2,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ToolCallEvent } from '@earendil-works/pi-coding-agent';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
+import { makeBashEvent } from '../../../tests/bashToolCall.js';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
 import { guardToolCall } from './guard.js';
 
-const makeBashEvent = (command: string): ToolCallEvent => ({
-  type: 'tool_call',
-  toolCallId: 'tool-call-1',
-  toolName: 'bash',
-  input: { command },
-});
+// The decision case starts one real bash process to check that a closed descriptor runs no code.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 // A closed standard input makes bash run no code, but its exit status depends on the process context
 // it starts in: a normal shell, a pty, and a pipe report 126, while the repository's test runner
@@ -28,14 +24,18 @@ it('allows a file input that a closed standard input keeps bash from running', (
   const bash = spawnSync('bash', ['-c', 'bash < script.sh 0<&-'], {
     cwd: directory,
     encoding: 'utf8',
+    // A blocking read would hang the worker, so the spawn names its own deadline.
+    timeout: 5_000,
   });
 
-  // A 126 refusal names the closed descriptor; the runner's silent exit reports nothing.
-  const refusalNamesDescriptor = bash.status !== 126 || bash.stderr.includes('Bad file descriptor');
+  const expectedStderr = bash.status === 126 ? 'names the descriptor' : 'reports nothing';
+
+  const reportedStderr = bash.stderr.includes('Bad file descriptor')
+    ? 'names the descriptor'
+    : 'reports nothing';
 
   expect(existsSync(marker)).toBe(false);
   expect([0, 126]).toContain(bash.status);
-  expect(refusalNamesDescriptor).toBe(true);
-
+  expect(reportedStderr).toBe(expectedStderr);
   expect(guardToolCall(makeBashEvent('bash < script.sh 0<&-'), { cwd: directory })).toBeUndefined();
 });

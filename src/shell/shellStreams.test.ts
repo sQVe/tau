@@ -1,11 +1,11 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ToolCallEvent } from '@earendil-works/pi-coding-agent';
 import { expect, it, onTestFinished } from 'vitest';
 
+import { blocks } from '../../tests/bashGuardCommands.js';
+import { makeBashEvent } from '../../tests/bashToolCall.js';
 import { temporaryDirectory } from '../../tests/temporaryDirectoryHarness.js';
-import { decideDetachedOutput } from '../extensions/bashGuard/detachedOutputDecision.js';
 import { guardToolCall } from '../extensions/commit/guard.js';
 import { parseShell } from './shell.js';
 import { streamsOf, targetOf, terminal, isDevNull } from './shellStreams.js';
@@ -23,18 +23,8 @@ const stdinTargetOf = (command: string): StreamTarget | undefined => {
   return first === undefined ? undefined : targetOf(streamsOf(first, new Map([[0, terminal]])), 0);
 };
 
-const bashEvent = (command: string): ToolCallEvent => ({
-  type: 'tool_call',
-  toolCallId: 'tool-call-1',
-  toolName: 'bash',
-  input: { command },
-});
-
-const bashGuardBlocks = (command: string): boolean =>
-  decideDetachedOutput({ toolName: 'bash', command })?.block === true;
-
 const commitGuardBlocks = (command: string, cwd: string): boolean =>
-  guardToolCall(bashEvent(command), { cwd })?.block === true;
+  guardToolCall(makeBashEvent(command), { cwd })?.block === true;
 
 it.each<{
   name: string;
@@ -101,7 +91,7 @@ it.each<{
     writeFileSync(join(directory, 'clean.sh'), 'echo hello\n');
 
     expect(stdinTargetOf(command)?.kind).toBe(stdin);
-    expect(bashGuardBlocks(command)).toBe(bashGuard);
+    expect(blocks(command)).toBe(bashGuard);
     expect(commitGuardBlocks(command, directory)).toBe(commitGuard);
   },
 );
@@ -118,6 +108,15 @@ it.each<{ name: string; streams: Streams; descriptor: number; kind: StreamTarget
   },
 ])('resolves $name without a redirection as $kind', ({ streams, descriptor, kind }) => {
   expect(targetOf(streams, descriptor).kind).toBe(kind);
+});
+
+it('does not read a write-only standard input as code', () => {
+  const directory = temporaryDirectory(onTestFinished, 'tau-shell-streams-');
+
+  writeFileSync(join(directory, 'log'), 'git commit -m x\n');
+
+  expect(commitGuardBlocks('bash 0<> log &', directory)).toBe(true);
+  expect(commitGuardBlocks('bash 0> log &', directory)).toBe(false);
 });
 
 it.each<[string, boolean]>([
