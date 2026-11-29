@@ -317,6 +317,12 @@ it('does not report a computed member call on a global object', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('does not report a dotted computed key on a global object', () => {
+  const source = "export const go = () => globalThis['Date.now']();\n";
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report a local function that shadows a global effect call', () => {
   const source = 'const fetch = () => 1;\nfetch();\n';
 

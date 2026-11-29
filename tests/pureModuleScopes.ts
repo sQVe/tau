@@ -232,19 +232,20 @@ const rootName = (node: Expression): string | undefined => {
   return value.type === 'MemberExpression' ? rootName(value.object) : undefined;
 };
 
+const isGlobalObjectRoot = (bindings: BindingScopes, name: string | undefined): name is string =>
+  name !== undefined && bindings.kindOf(name) === undefined && globalObjects.has(name);
+
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {
   const name = rootName(node);
 
-  return name !== undefined && bindings.kindOf(name) === undefined && globalObjects.has(name)
-    ? name
-    : undefined;
+  return isGlobalObjectRoot(bindings, name) ? name : undefined;
 };
 
 export const isEscapingObject = (bindings: BindingScopes, node: MemberExpression): boolean => {
   const name = rootName(node.object);
   const escapes = name !== undefined && bindings.kindOf(name) === 'escaping';
 
-  return escapes || globalRootName(bindings, node.object) !== undefined;
+  return escapes || isGlobalObjectRoot(bindings, name);
 };
 
 export const isFunctionValue = (bindings: BindingScopes, node: Expression | null): boolean => {

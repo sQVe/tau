@@ -52,7 +52,7 @@ export const propertyKey = ({ computed, property }: MemberExpression): string | 
 export const memberName = (node: MemberExpression): string | undefined => {
   const key = propertyKey(node);
 
-  if (key === undefined) {
+  if (key === undefined || key.includes('.')) {
     return undefined;
   }
 
