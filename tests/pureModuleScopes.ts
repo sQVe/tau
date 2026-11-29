@@ -299,6 +299,9 @@ export const declareFunctions = (
 
 const globalObjects = new Set(['global', 'globalThis', 'process', 'self', 'window']);
 
+// The names that hold the global object itself, unlike `process`, which is a value on it.
+const globalObjectNames = new Set(['global', 'globalThis', 'self', 'window']);
+
 const rootName = (node: Expression): string | undefined => {
   const value = unwrapExpression(node);
 
@@ -328,7 +331,7 @@ const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): str
       return bindings.globalPathOf(value.name);
     }
 
-    return isGlobalObjectRoot(bindings, value.name) ? '' : value.name;
+    return globalObjectNames.has(value.name) ? '' : value.name;
   }
 
   if (value.type !== 'MemberExpression') {

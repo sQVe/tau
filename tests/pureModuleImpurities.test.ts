@@ -462,6 +462,21 @@ it('reports an effect member read on an alias reassigned to another global', () 
   ]);
 });
 
+it('reports an effect member read through an alias of a global value', () => {
+  const source = 'const proc = process;\nexport const read = proc.env;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: process.env',
+  ]);
+});
+
+it('does not report an effect member read after a compound assignment', () => {
+  const source =
+    'let clock = { now: 1 };\nclock ||= globalThis.Date;\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report an effect member read on an alias that is reassigned', () => {
   const source =
     'let clock = globalThis.Date;\nclock = { now: 1 };\nexport const read = clock.now;\n';

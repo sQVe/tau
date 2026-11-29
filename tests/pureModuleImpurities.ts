@@ -188,7 +188,11 @@ const effectVisitors = (
     }
 
     if (node.left.type === 'Identifier') {
-      assignGlobalPath(bindings, node.left.name, node.right);
+      if (node.operator === '=') {
+        assignGlobalPath(bindings, node.left.name, node.right);
+      } else {
+        bindings.setGlobalPath(node.left.name, undefined);
+      }
     }
   },
   CallExpression: (node) => {
