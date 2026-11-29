@@ -136,21 +136,21 @@ export const runCheck = async ({
       cacheDirectory: join(root, '.tau', 'mise', 'cache'),
     });
 
-    if (spawnPlan.environment !== undefined) {
+    if ('environment' in spawnPlan) {
       await ensureTauDirectory(root, 'mise/state');
       await ensureTauDirectory(root, 'mise/cache');
     }
 
-    if (spawnPlan.note !== undefined) {
+    if ('note' in spawnPlan) {
       await log.write(`${spawnPlan.note}\n`);
     }
 
     const inheritedEnvironment = { ...env };
 
     const environment =
-      spawnPlan.environment === undefined
-        ? undefined
-        : { ...inheritedEnvironment, ...spawnPlan.environment };
+      'environment' in spawnPlan
+        ? { ...inheritedEnvironment, ...spawnPlan.environment }
+        : undefined;
 
     const status = await new Promise<{ exitCode: number | null; signal: string | null }>(
       (resolve, reject) => {

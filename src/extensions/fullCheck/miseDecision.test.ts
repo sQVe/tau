@@ -25,8 +25,6 @@ it.each([
     expected: {
       command: 'pnpm',
       commandArguments: ['check'],
-      environment: undefined,
-      note: undefined,
     },
   },
   {
@@ -36,7 +34,6 @@ it.each([
     expected: {
       command: 'pnpm',
       commandArguments: ['check'],
-      environment: undefined,
       note: 'Found mise.toml in the checkout, but no mise executable is on PATH. Running the command without mise.',
     },
   },
@@ -48,7 +45,6 @@ it.each([
       command: '/usr/bin/mise',
       commandArguments: ['exec', '--', 'pnpm', 'check'],
       environment: miseEnvironment,
-      note: undefined,
     },
   },
 ])('$name', ({ miseConfigFile, miseExecutable, expected }) => {

@@ -7,13 +7,15 @@ export interface MiseFacts {
   cacheDirectory: string;
 }
 
-export interface MiseSpawn {
-  command: string;
-  commandArguments: string[];
-  // Added to the inherited environment; undefined leaves the environment unchanged.
-  environment: Readonly<Record<string, string>> | undefined;
-  note: string | undefined;
-}
+export type MiseSpawn =
+  | { command: string; commandArguments: string[] }
+  | { command: string; commandArguments: string[]; note: string }
+  | {
+      command: string;
+      commandArguments: string[];
+      // Added to the inherited environment.
+      environment: Readonly<Record<string, string>>;
+    };
 
 const miseEnvironment = (facts: MiseFacts): Readonly<Record<string, string>> => ({
   MISE_STATE_DIR: facts.stateDirectory,
@@ -27,19 +29,18 @@ export const decideMiseSpawn = (facts: MiseFacts): MiseSpawn => {
   const [command = '', ...commandArguments] = facts.argv;
 
   if (facts.miseConfigFile === undefined) {
-    return { command, commandArguments, environment: undefined, note: undefined };
+    return { command, commandArguments };
   }
 
   if (facts.miseExecutable === undefined) {
     const note = `Found ${facts.miseConfigFile} in the checkout, but no mise executable is on PATH. Running the command without mise.`;
 
-    return { command, commandArguments, environment: undefined, note };
+    return { command, commandArguments, note };
   }
 
   return {
     command: facts.miseExecutable,
     commandArguments: ['exec', '--', ...facts.argv],
     environment: miseEnvironment(facts),
-    note: undefined,
   };
 };
