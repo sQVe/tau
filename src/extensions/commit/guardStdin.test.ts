@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, it, onTestFinished, vi } from 'vitest';
 
-import { makeBashEvent } from '../../../tests/bashToolCall.js';
+import { makeBashEvent } from '../../../tests/bashToolCallHarness.js';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
 import { guardToolCall } from './guard.js';
 

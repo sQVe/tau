@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 
 import { blocks } from '../../tests/bashGuardCommands.js';
-import { makeBashEvent } from '../../tests/bashToolCall.js';
+import { makeBashEvent } from '../../tests/bashToolCallHarness.js';
 import { temporaryDirectory } from '../../tests/temporaryDirectoryHarness.js';
 import { guardToolCall } from '../extensions/commit/guard.js';
 import { parseShell } from './shell.js';
