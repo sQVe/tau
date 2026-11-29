@@ -156,8 +156,6 @@ const callProblem = (bindings: BindingScopes, node: CallExpression): string | un
 const isCurrentDate = (node: NewExpression): boolean =>
   node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
 
-// The read path matches a dotted path from an identifier root, so the root must name the global
-// rather than a binding the module declares.
 const bareEffectName = (bindings: BindingScopes, node: MemberExpression): string | undefined => {
   const name = memberName(node);
   const shadowed = node.object.type === 'Identifier' && isShadowedName(bindings, node.object.name);
