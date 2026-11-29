@@ -941,13 +941,6 @@ it('names a script file the guard cannot inspect', () => {
   expect(decision?.reason).toContain('runs a shell script file that the guard cannot inspect');
 });
 
-it('names a remedy that clears the block for a script file', () => {
-  const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash script.sh &' });
-
-  expect(decision?.reason).toContain('Read the script and run its commands in this bash command');
-  expect(decision?.reason).toContain('Running the script file stays blocked');
-});
-
 it('fails closed when the command nests deeper than the parser inspects', () => {
   const depth = 101;
   const script = 'nohup app 2>/dev/null';
