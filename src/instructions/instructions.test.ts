@@ -70,6 +70,19 @@ it('tells the manager to read each item state from its own source', async () => 
   );
 });
 
+it('tells the lead to check its checkout and read a dead session diff', async () => {
+  const workflow = await readInstructionSet('workflow', bundledInstructionsDirectory);
+  const collapsed = workflow.replaceAll(/\s+/gu, ' ');
+
+  expect(collapsed).toContain(
+    "Before you start a batch, run `hc ls --json`. A listed terminal whose `cwd` is your checkout or inside it and whose `parent` is set is a worker. Two sessions in one checkout change each other's files. A worker whose parent session died keeps its `parent` address, so it stays listed. When a row lacks `cwd`, `parent`, or an object `status`, run `hc get <t> --json` on that terminal before you decide. Wait for that worker to finish, or ask the user before you stop it. Do not start the batch while a worker runs in your checkout.",
+  );
+
+  expect(collapsed).toContain(
+    "Before you take a dead session's commits, list the commits on the branch since its base with `git log --oneline <base>..HEAD`, where `<base>` is the base the stack check or the pull request reports. Read the diff of every commit with `git show <commit>`. Take only the changes the ticket asks for. A commit can carry unasked-for lines beside a real fix, such as a queue the ticket never asked for. Never take the commits wholesale.",
+  );
+});
+
 it('does not read the guides for sections without the coding set', async () => {
   const texts = await instructionTexts(
     [{ kind: 'file', text: 'only set' }],
