@@ -763,6 +763,17 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = globalThis.Date;\nconst reset = () => (clock = { now: 1 });\nreset();\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:3: Date.now'],
+    name: 'reports an effect member read after a wrapped assignment target assigns a global',
+    source:
+      'let clock = { now: 1 };\n(clock as any) = globalThis.Date;\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a wrapped assignment target clears the alias',
+    source: 'let clock = globalThis.Date;\nclock! = { now: 1 };\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {

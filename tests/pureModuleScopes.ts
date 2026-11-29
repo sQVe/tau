@@ -153,11 +153,12 @@ const targetBindings = (
     case 'ArrayPattern':
       return patternBindingPaths(target as BindingPattern, path);
     case 'MemberExpression':
+      return [];
     case 'TSAsExpression':
     case 'TSNonNullExpression':
     case 'TSSatisfiesExpression':
     case 'TSTypeAssertion':
-      return [];
+      return targetBindings(target.expression as AssignmentTarget, path);
 
     default: {
       const unhandled: never = target;
