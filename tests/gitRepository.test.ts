@@ -87,3 +87,21 @@ it('removes a repository when the process exits before cleanup runs', async ({
 
   expect(existsSync(directory)).toBe(false);
 });
+
+it('removes a bare repository when the process exits before cleanup runs', async ({
+  onTestFinished,
+}) => {
+  const { stdout } = await executeFile(process.execPath, [
+    '--input-type=module',
+    '--eval',
+    `import { createTemporaryBareRepository } from ${JSON.stringify(repositoryUrl)}; const directory = await createTemporaryBareRepository(() => {}); process.stdout.write(directory);`,
+  ]);
+
+  const directory = stdout.trim();
+
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  expect(existsSync(directory)).toBe(false);
+});

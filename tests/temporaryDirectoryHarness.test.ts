@@ -9,17 +9,35 @@ import { expect, it } from 'vitest';
 
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
+interface ChildResult {
+  stdout: string;
+  stderr: string;
+  code: number | undefined;
+}
+
 const harnessUrl = pathToFileURL(join(import.meta.dirname, 'temporaryDirectoryHarness.ts')).href;
 
-const runChild = async (source: string): Promise<string> => {
-  const { stdout } = await promisify(execFile)(process.execPath, [
-    '--input-type=module',
-    '--eval',
-    source,
-  ]);
+const runChild = async (source: string): Promise<ChildResult> => {
+  try {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
+      '--input-type=module',
+      '--eval',
+      source,
+    ]);
 
-  return stdout.trim();
+    return { stdout: stdout.trim(), stderr, code: 0 };
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string; code?: number };
+
+    return {
+      stdout: (failure.stdout ?? '').trim(),
+      stderr: failure.stderr ?? '',
+      code: failure.code,
+    };
+  }
 };
+
+const unremovableDirectory = 'tau-harness-unremovable-\0path';
 
 const startChild = async (source: string): Promise<{ child: ChildProcess; directory: string }> => {
   const child = spawn(process.execPath, ['--input-type=module', '--eval', source], {
@@ -66,8 +84,32 @@ it('removes the directory when the registered cleanup runs', () => {
 it('removes a tracked directory when the process exits before cleanup runs', async ({
   onTestFinished,
 }) => {
-  const directory = await runChild(
+  const { stdout: directory } = await runChild(
     `import { temporaryDirectory } from ${JSON.stringify(harnessUrl)}; process.stdout.write(temporaryDirectory(() => {}, 'tau-harness-exit-'));`,
+  );
+
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  expect(existsSync(directory)).toBe(false);
+});
+
+it('reports a tracked directory it cannot remove without failing the process', async () => {
+  const { stderr, code } = await runChild(
+    `import { trackTemporaryDirectory } from ${JSON.stringify(harnessUrl)}; trackTemporaryDirectory(${JSON.stringify(unremovableDirectory)});`,
+  );
+
+  expect(code).toBe(0);
+  expect(stderr).toContain('tau-harness-unremovable-');
+  expect(stderr).toContain('ERR_INVALID_ARG_VALUE');
+});
+
+it('removes a real tracked directory when another tracked directory fails', async ({
+  onTestFinished,
+}) => {
+  const { stdout: directory } = await runChild(
+    `import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { trackTemporaryDirectory } from ${JSON.stringify(harnessUrl)}; const directory = mkdtempSync(join(tmpdir(), 'tau-harness-kept-')); trackTemporaryDirectory(${JSON.stringify(unremovableDirectory)}); trackTemporaryDirectory(directory); process.stdout.write(directory);`,
   );
 
   onTestFinished(() => {
