@@ -14,7 +14,9 @@ declares. The full check and the mutation check share one spawn, so both show th
 ## Decision
 
 Run the check command through the checkout's mise config when that config exists and mise is on
-`PATH`, and leave the configured command unchanged otherwise.
+`PATH`, and leave the configured command unchanged otherwise. The mise search reads absolute `PATH`
+entries only, because a relative entry would resolve against the check's working directory rather
+than the caller's.
 
 ### Wrap the spawn, not the identity
 
@@ -32,7 +34,8 @@ not mix with another's.
 
 `MISE_TRUSTED_CONFIG_PATHS` holds the checkout root and nothing else. One path, no parents and no
 globs, so mise reads the config in the checkout that the check runs in. The trust applies to the
-spawned process only, and Tau writes no trust record anywhere.
+spawned process only. Tau writes no trust record of its own, and mise keeps its trust and tracking
+records in `MISE_STATE_DIR`, inside the checkout.
 
 ### Turn off automatic installation
 
@@ -44,8 +47,8 @@ warns and runs the tool on `PATH`, which is visible in the log.
 
 Tau sets no `MISE_DATA_DIR`, so mise reuses the tools already installed in the global data folder. A
 checkout-local data folder would install every pinned tool again for each checkout. The wrapped run
-keeps mise's trust and tracking records in the checkout, so the check writes nothing under the
-user's home folder.
+keeps mise's trust and tracking records in `MISE_STATE_DIR`, inside the checkout, so nothing lands
+in the user's home folder.
 
 ### Run unchanged with a note when mise is missing
 
@@ -60,7 +63,8 @@ file, because the mutation check parses that file.
 
 - A check runs the tool version that the checkout pins, not whichever binary comes first on `PATH`.
 - Saved passing records keep matching, because the identity still holds the configured command.
-- mise state and cache stay with the checkout, and the run writes no trust record.
+- mise state, cache, trust records, and tracking records stay with the checkout, and Tau writes no
+  trust record of its own.
 
 ### Negative
 
