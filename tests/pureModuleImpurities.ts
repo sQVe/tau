@@ -23,6 +23,7 @@ import {
   isEscapingObject,
   isFunctionValue,
   isShadowedName,
+  propertyKey,
 } from './pureModuleScopes.js';
 import type { BindingScopes } from './pureModuleScopes.js';
 
@@ -34,21 +35,6 @@ const effectMembers = new Set([
   'performance.now',
   'process.env',
 ]);
-
-// Reads `Date.now` and `Date['now']` alike.
-export const propertyKey = ({ computed, property }: MemberExpression): string | undefined => {
-  if (property.type === 'Identifier' && !computed) {
-    return property.name;
-  }
-
-  if (property.type === 'TemplateLiteral' && property.expressions.length === 0) {
-    return property.quasis[0]?.value.cooked ?? undefined;
-  }
-
-  return property.type === 'Literal' && typeof property.value === 'string'
-    ? property.value
-    : undefined;
-};
 
 export const memberName = (node: MemberExpression): string | undefined => {
   const key = propertyKey(node);

@@ -352,6 +352,54 @@ it('does not report an effect member read on a name an import shadows', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('reports an effect member read through an alias of a global object', () => {
+  const source = 'const process = globalThis.process;\nexport const read = process.env;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: process.env',
+  ]);
+});
+
+it('reports an effect member read through a destructured or chained global alias', () => {
+  const destructured = 'const { Date } = globalThis;\nexport const read = Date.now;\n';
+
+  const chained =
+    'const globals = globalThis;\nconst Date = globals.Date;\nexport const read = Date.now;\n';
+
+  expect(impurities('src/pure/decide.ts', destructured, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+  ]);
+
+  expect(impurities('src/pure/decide.ts', chained, testRegistry)).toEqual([
+    'src/pure/decide.ts:3: Date.now',
+  ]);
+});
+
+it('does not report an effect member read on a local that shadows an alias of a global', () => {
+  const source =
+    'const Date = globalThis.Date;\nexport const read = () => {\n  const Date = { now: 1 };\n  return Date.now;\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('reports an effect member read through a computed global alias', () => {
+  const source = 'const process = globalThis[`process`];\nexport const read = process.env;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: process.env',
+  ]);
+});
+
+it('does not report an effect member read on a destructured property that is not the global', () => {
+  const fromMember = 'const { process } = globalThis.config;\nexport const read = process.env;\n';
+
+  const fromLoop =
+    'export const read = () => {\n  for (const process of globalThis.processes) {\n    return process.env;\n  }\n};\n';
+
+  expect(impurities('src/pure/decide.ts', fromMember, testRegistry)).toEqual([]);
+  expect(impurities('src/pure/decide.ts', fromLoop, testRegistry)).toEqual([]);
+});
+
 it('does not report a member call on a local object', () => {
   const objectSource = 'const handlers = { fetch: () => 1 };\nhandlers.fetch("x");\n';
   const parameterSource = 'export const go = (handlers) => handlers.fetch("x");\n';
