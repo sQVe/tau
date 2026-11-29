@@ -14,6 +14,8 @@ export interface CommandStart {
   // The index of the word the shell runs as the command, or the word count when none follows.
   readonly index: number;
   readonly wrappers: readonly { readonly name: string; readonly index: number }[];
+  // Only the wrappers before a lookup run; a later wrapper is only the name the lookup reports.
+  readonly runningWrapperCount: number;
   readonly lookup: boolean;
 }
 
@@ -315,6 +317,7 @@ export const commandStart = (words: readonly string[]): CommandStart => {
   const wrappers: { name: string; index: number }[] = [];
   let index = 0;
   let lookup = false;
+  let runningWrapperCount = 0;
 
   while (index < words.length) {
     const word = words[index] ?? '';
@@ -333,14 +336,24 @@ export const commandStart = (words: readonly string[]): CommandStart => {
     } else {
       const afterOptions = optionEnd(words, index + 1, valueOptions);
       const options = words.slice(index + 1, afterOptions);
+      const namesCommand = name === 'command' && namesInsteadOfRuns(options);
 
-      lookup ||= name === 'command' && namesInsteadOfRuns(options);
+      // A wrapper after this one is the name the lookup reports, not a program that runs.
+      if (namesCommand && !lookup) {
+        lookup = true;
+        runningWrapperCount = wrappers.length + 1;
+      }
+
       wrappers.push({ name, index });
       index = afterWrapper(words, afterOptions, valueOptions, fixedArgumentsOf(name, options));
     }
   }
 
-  return { index: Math.min(index, words.length), wrappers, lookup };
+  if (!lookup) {
+    runningWrapperCount = wrappers.length;
+  }
+
+  return { index: Math.min(index, words.length), wrappers, runningWrapperCount, lookup };
 };
 
 // Finds an `env` split string among its options. The scan stops at `--` or at the first operand,
@@ -422,16 +435,11 @@ export const withEnvSplitStrings = (words: readonly string[]): ExpandedWords => 
 // `setsid -f` always forks and exits, so the command it starts is detached even without a `&`.
 const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
 
-// An `env -S` value that depends on the environment may name `setsid`, so the caller must fail
-// closed.
 export const detachesProcess = (words: readonly string[]): boolean => {
   const expanded = withEnvSplitStrings(words);
+  const { lookup, runningWrapperCount, wrappers } = commandStart(expanded.words);
 
-  if (expanded.unreadable) {
-    return true;
-  }
-
-  return commandStart(expanded.words).wrappers.some(({ name, index }) => {
+  const detaches = wrappers.slice(0, runningWrapperCount).some(({ name, index }) => {
     if (name !== 'setsid') {
       return false;
     }
@@ -442,6 +450,13 @@ export const detachesProcess = (words: readonly string[]): boolean => {
       .slice(index + 1, afterOptions)
       .some((option) => option === '--fork' || setsidForkOption.test(option));
   });
+
+  if (detaches) {
+    return true;
+  }
+
+  // A lookup names a command instead of running it, so an unreadable value after it runs nothing.
+  return expanded.unreadable && !lookup;
 };
 
 // The words a wrapper or keyword runs as a command. `lookup` is true when a `command -v` or

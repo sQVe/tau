@@ -77,6 +77,45 @@ it('reads the script after an option terminator that never names the script', ()
   expect(scriptOf(['bash', '-c', '--'])).toBeUndefined();
 });
 
+it('runs nothing for a shell that reads its script from standard input', () => {
+  expect(shellScriptOf(['bash', '-s', 'foo'])).toEqual({ kind: 'none' });
+  expect(shellScriptOf(['bash', '-s', '--', 'foo'])).toEqual({ kind: 'none' });
+  expect(shellScriptOf(['bash', '-s', '-', 'foo'])).toEqual({ kind: 'none' });
+});
+
+it('reads the -c script of a shell that also reads standard input', () => {
+  expect(shellScriptOf(['bash', '-s', '-c', 'cmd', 'foo'])).toEqual({
+    kind: 'script',
+    script: 'cmd',
+  });
+
+  expect(shellScriptOf(['bash', '-sc', 'cmd'])).toEqual({ kind: 'script', script: 'cmd' });
+});
+
+it('runs the script file of a shell that turns the stdin flag off', () => {
+  expect(shellScriptOf(['bash', '+s', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });
+
+  expect(shellScriptOf(['bash', '-s', '+s', 'script.sh'])).toEqual({
+    kind: 'file',
+    path: 'script.sh',
+  });
+});
+
+it('keeps reading standard input when a later word names no stdin flag', () => {
+  expect(shellScriptOf(['bash', '-s', '-x', 'script.sh'])).toEqual({ kind: 'none' });
+});
+
+it('runs the script file of a shell that turns the inline-code flag off', () => {
+  expect(shellScriptOf(['bash', '+c', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });
+});
+
+it('reads a long shell option as no stdin flag', () => {
+  expect(shellScriptOf(['bash', '--restricted', 'script.sh'])).toEqual({
+    kind: 'file',
+    path: 'script.sh',
+  });
+});
+
 it('reads a lone dash as the end of the shell options', () => {
   expect(shellScriptOf(['bash', '-'])).toEqual({ kind: 'none' });
   expect(shellScriptOf(['bash', '-', 'script.sh'])).toEqual({ kind: 'file', path: 'script.sh' });

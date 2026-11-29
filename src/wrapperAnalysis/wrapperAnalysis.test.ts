@@ -15,6 +15,29 @@ describe('detachesProcess', () => {
   it('fails closed on an env split value that depends on the environment', () => {
     expect(detachesProcess(['env', '-S', `\${X}`])).toBe(true);
   });
+
+  it('runs nothing for a lookup before an env split value that depends on the environment', () => {
+    expect(detachesProcess(['command', '-v', 'env', '-S', `\${SHELL}`])).toBe(false);
+  });
+
+  it('fails closed on an unreadable env split value before a lookup', () => {
+    expect(detachesProcess(['env', '-S', `\${SHELL}`, 'command', '-v', 'env'])).toBe(true);
+  });
+
+  it('keeps a setsid fork that runs before a lookup', () => {
+    expect(detachesProcess(['setsid', '-f', 'command', '-v', 'env', '-S', `\${SHELL}`])).toBe(true);
+
+    expect(detachesProcess(['setsid', '-f', 'command', '-v', 'env'])).toBe(true);
+  });
+
+  it('runs nothing for a lookup that no wrapper precedes', () => {
+    expect(detachesProcess(['command', '-v', 'env'])).toBe(false);
+  });
+
+  it('runs nothing for a setsid that a lookup only names', () => {
+    expect(detachesProcess(['command', '-v', 'setsid', '-f'])).toBe(false);
+    expect(detachesProcess(['command', '-v', 'setsid', '-f', 'env'])).toBe(false);
+  });
 });
 
 describe('commandWords', () => {
