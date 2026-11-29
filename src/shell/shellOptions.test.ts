@@ -5,8 +5,6 @@ import { classifyShellOption, takesShellOptionValue } from './shellOptions.js';
 import type { ShellOptionWord } from './shellOptions.js';
 import { shellScriptOf } from './shellScript.js';
 
-// How a guard reads a shell's code: from a word it can read, from standard input, from a script
-// file operand, or not at all.
 type Reading = 'inline' | 'stdin' | 'unreadable' | `file:${string}`;
 
 it.each([
@@ -86,8 +84,6 @@ const commitGuardReading = (words: readonly string[]): Reading => {
   return mode.kind === 'stdin' ? 'stdin' : `file:${mode.names.join(',')}`;
 };
 
-// The option words both guards must read the same way. A row may add the operand words its option
-// needs, such as the value of `-o`.
 it.each([
   { label: '-s', words: ['-s'], reading: 'stdin' },
   { label: '+s', words: ['+s'], reading: 'file:script.sh' },

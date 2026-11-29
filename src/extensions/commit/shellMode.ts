@@ -294,8 +294,6 @@ const fileMode = (
   stdinMayBeCode,
 });
 
-// A shell takes its code from the first operand after its options, so `-c --` and `-c -x` still
-// name the code word. A word whose value letters the shells disagree on leaves the code unknown.
 const codeOperand = (words: string[], start: number): CodeOperand => {
   let index = start;
 

@@ -18,21 +18,11 @@ export type ShellScript =
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable' };
 
-// A shell runs the script named after its options. `-c` takes the first non-option operand, or the
-// word after `--`, as the script. A flag word can set `c` and take a value at once, as `-co
-// pipefail` does, so the scan remembers `c` until it reaches the script word. Without `-c` the first
-// operand is a script file the caller must read. A word whose value letters the shells disagree on
-// names no script the caller can read.
 type ShellOperand =
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'file'; readonly path: string }
   | { readonly kind: 'unreadable' };
 
-// A word that turns on `c` names the script. A word that turns on `s` makes the shell read its
-// script from standard input, so the operands after it are positional parameters. `+s` leaves the
-// shells disagreeing: bash and sh still read standard input, while zsh reads the first operand as a
-// script file. A word that sets both, as `-sc` does, names the script, because bash runs the `-c`
-// word.
 interface ShellFlags {
   readonly namesScript: boolean;
   readonly stdin: ShellStdinMode;

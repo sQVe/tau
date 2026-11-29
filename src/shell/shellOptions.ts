@@ -1,21 +1,5 @@
-// A shell reads its option letters from a `-` word, which turns them on, and a `+` word, which turns
-// them off. The letters are the leading run of letters in the word; the rest is attached text, such
-// as the code in `-c'git commit'`. Every letter is an option letter, including the letters after an
-// `o` or `O` value letter. The shells disagree on where the value sits when a value letter has two
-// or more letters after it, so the parser reports such a word as unreadable.
-
-// Whether the shell reads its code from standard input. `-s` and `--stdin` turn it on. Bash and sh
-// ignore the marker on `s`, so `+s` also turns it on, while zsh honours it and reads the first
-// operand as a script file. `stdinOrFile` is that union: standard input may be code, and the first
-// operand may also be a script file.
 export type ShellStdinMode = 'on' | 'stdinOrFile' | 'absent';
 
-// What one shell option word does. `inlineCode` means the word turns on `c`, so the shell reads its
-// code from a word instead of a script file, and `attached` is the non-letter tail the word carries
-// after its letters. `value` takes the next word as its value. `plain` is an option word that
-// changes neither. `unreadable` means the shells disagree on where the value is, so no reading is
-// safe. An `inlineCode` word may also turn on `s`, as `-sc` does, but both guards run the `c` word
-// first, so the parser does not report that effect.
 export type ShellOptionWord =
   | {
       readonly kind: 'inlineCode';
@@ -74,9 +58,6 @@ const firstValueIndex = (letters: string): number => {
   return -1;
 };
 
-// A value letter with no letter after it agrees in every shell: the next word is the value. One
-// non-value letter after it is still the bash reading, because zsh rejects every one-letter option
-// name. Any other tail leaves the shells disagreeing on where the value is.
 const valuePositionIsDoubtful = (letters: string): boolean => {
   const valueIndex = firstValueIndex(letters);
 
@@ -93,8 +74,6 @@ const valuePositionIsDoubtful = (letters: string): boolean => {
   return after.length === 1 && valueLetter(after[0]);
 };
 
-// A word with a non-letter tail keeps the attached-code reading of `-c'cmd'`, so the letters after
-// `c` join that tail. Without a tail, the letters after `c` are option letters and carry no code.
 const stdinModeOf = (letters: string, marker: '-' | '+'): ShellStdinMode => {
   if (!letters.includes('s')) {
     return 'absent';
@@ -113,6 +92,8 @@ const letterReading = (cluster: LetterCluster, marker: '-' | '+'): LetterReading
   const stdin = stdinModeOf(cluster.letters, marker);
   const takesValue = firstValueIndex(cluster.letters) !== -1 && cluster.tail === '';
 
+  // A word with a non-letter tail keeps the attached-code reading of `-c'cmd'`, so the letters after
+  // `c` join that tail. Without a tail, the letters after `c` are option letters and carry no code.
   const attached =
     inline && cluster.tail !== ''
       ? cluster.letters.slice(inlineIndex + 1) + cluster.tail
