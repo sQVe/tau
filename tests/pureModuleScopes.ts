@@ -323,7 +323,7 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   ArrowFunctionExpression: facts.enterFunction,
   'ArrowFunctionExpression:exit': facts.exit,
   AssignmentExpression: facts.assignExpression,
-  AwaitExpression: facts.suspend,
+  'AwaitExpression:exit': facts.suspend,
   BlockStatement: facts.enterList,
   'BlockStatement:exit': facts.exitList,
   ConditionalExpression: facts.enterConditional,
