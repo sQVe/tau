@@ -26,10 +26,20 @@ it('returns the exit code and stderr when the source exits nonzero', async () =>
 });
 
 it('falls back to the failure message when stderr holds only whitespace', async () => {
-  const result = await runNodeSource("process.stderr.write(' \\n'); process.exitCode = 3;");
+  const result = await runNodeSource(
+    "const marker = 'tau-node-source-whitespace'; process.stderr.write(' \\n'); process.exitCode = 3;",
+  );
 
-  expect(result.stderr).toContain('Command failed');
+  expect(result.stderr).toContain('tau-node-source-whitespace');
+  expect(result.stderr).toBe(result.stderr.trim());
   expect(result.code).toBe(3);
+});
+
+it('reports a kill signal when the source outlives its deadline', async () => {
+  const result = await runNodeSource('setInterval(() => {}, 1000);', 100);
+
+  expect(result.code).toBeUndefined();
+  expect(result.stderr).toContain('(killed by SIGTERM)');
 });
 
 it('names the cause in stderr when the call fails without stderr text', async () => {

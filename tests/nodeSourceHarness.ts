@@ -17,31 +17,36 @@ const sourceTimeout = 20_000;
 // A failing source must still report its output and cause, so this never throws.
 const readFailure = (error: unknown): NodeSourceResult => {
   if (typeof error !== 'object' || error === null) {
-    return { stdout: '', stderr: errorMessage(error), code: undefined };
+    return { stdout: '', stderr: errorMessage(error).trim(), code: undefined };
   }
 
-  const { stdout, stderr, code } = error as {
+  const { stdout, stderr, code, signal } = error as {
     stdout?: unknown;
     stderr?: unknown;
     code?: unknown;
+    signal?: unknown;
   };
 
-  const stderrText = typeof stderr === 'string' ? stderr.trim() : '';
-  const reportedStderr = stderrText === '' ? errorMessage(error) : stderrText;
+  const trimmedStderr = typeof stderr === 'string' ? stderr.trim() : '';
+  const message = trimmedStderr === '' ? errorMessage(error).trim() : trimmedStderr;
+  const signalNote = typeof signal === 'string' ? ` (killed by ${signal})` : '';
 
   return {
     stdout: typeof stdout === 'string' ? stdout.trim() : '',
-    stderr: reportedStderr,
+    stderr: `${message}${signalNote}`,
     code: typeof code === 'number' ? code : undefined,
   };
 };
 
-export const runNodeSource = async (source: string): Promise<NodeSourceResult> => {
+export const runNodeSource = async (
+  source: string,
+  deadline = sourceTimeout,
+): Promise<NodeSourceResult> => {
   try {
     const { stdout, stderr } = await executeFile(
       process.execPath,
       ['--input-type=module', '--eval', source],
-      { timeout: sourceTimeout },
+      { timeout: deadline },
     );
 
     return { stdout: stdout.trim(), stderr: stderr.trim(), code: 0 };
