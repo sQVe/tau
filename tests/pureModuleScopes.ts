@@ -49,6 +49,7 @@ interface Frame {
   body: StatementList | undefined;
   definite: Map<Variable, Write>;
   heads: Map<Variable, Write>;
+  node: FunctionNode | undefined;
   owner: Variable | undefined;
   possible: Map<Variable, string[]>;
 }
@@ -185,6 +186,9 @@ const isWrappedExpression = (node: Expression): node is Expression & { expressio
 export const unwrapExpression = (node: Expression): Expression =>
   isWrappedExpression(node) ? unwrapExpression(node.expression) : node;
 
+const isFunctionLiteral = (node: Expression): node is ArrowFunctionExpression | Function =>
+  node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression';
+
 const isFunctionExpression = (node: Expression | null): boolean => {
   if (node === null) {
     return false;
@@ -192,11 +196,7 @@ const isFunctionExpression = (node: Expression | null): boolean => {
 
   const value = unwrapExpression(node);
 
-  return (
-    value.type === 'ArrowFunctionExpression' ||
-    value.type === 'FunctionExpression' ||
-    value.type === 'ClassExpression'
-  );
+  return isFunctionLiteral(value) || value.type === 'ClassExpression';
 };
 
 const rootIdentifier = (node: Expression): Identifier | undefined => {
@@ -389,10 +389,18 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   // changes a binding declared outside it only until that function returns, and only a call of that
   // function carries the change into the calling frame.
   const frames: Frame[] = [
-    { body: program, definite: new Map(), heads: new Map(), owner: undefined, possible: new Map() },
+    {
+      body: program,
+      definite: new Map(),
+      heads: new Map(),
+      node: undefined,
+      owner: undefined,
+      possible: new Map(),
+    },
   ];
 
-  const effects = new Map<Variable, FunctionEffect>();
+  // A function literal that a call runs at once has no binding, so its effect is keyed by its node.
+  const effects = new Map<Variable | FunctionNode, FunctionEffect>();
   const owners = new Map<object, Variable>();
   const collecting = new Set<Variable>();
   const lists: StatementList[] = [program];
@@ -685,10 +693,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
     const functionValue = unwrapExpression(value);
 
-    if (
-      functionValue.type === 'ArrowFunctionExpression' ||
-      functionValue.type === 'FunctionExpression'
-    ) {
+    if (isFunctionLiteral(functionValue)) {
       owners.set(functionValue, variable);
     }
   };
@@ -833,8 +838,18 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
   };
 
   const recordEffect = (frame: Frame): void => {
+    if (frame.owner === undefined && frame.node === undefined) {
+      return;
+    }
+
+    const effect = effectOfFrame(frame, frames.length - 1);
+
     if (frame.owner !== undefined) {
-      effects.set(frame.owner, effectOfFrame(frame, frames.length - 1));
+      effects.set(frame.owner, effect);
+    }
+
+    if (frame.node !== undefined) {
+      effects.set(frame.node, effect);
     }
   };
 
@@ -853,6 +868,7 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
       body,
       definite: new Map(),
       heads: new Map(),
+      node,
       owner: owners.get(node) ?? named,
       possible: new Map(),
     });
@@ -977,9 +993,14 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
 
   const effectOfCall = (node: CallExpression): FunctionEffect | undefined => {
     const callee = unwrapExpression(node.callee);
-    const variable = callee.type === 'Identifier' ? variableOf(callee) : undefined;
 
-    return variable === undefined ? undefined : collectEffect(variable);
+    if (callee.type === 'Identifier') {
+      const variable = variableOf(callee);
+
+      return variable === undefined ? undefined : collectEffect(variable);
+    }
+
+    return isFunctionLiteral(callee) ? effects.get(callee) : undefined;
   };
 
   // A call statement may be awaited, and a TypeScript wrapper may surround either.
