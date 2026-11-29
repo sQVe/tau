@@ -16,6 +16,9 @@ import {
 } from './fixtures/commitTool.js';
 import type { CommitInput } from './validation.js';
 
+// Sampled execution cases start up to 23 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const installHook = async (directory: string, name: string, script: string): Promise<void> => {
   const hookPath = join('.git/hooks', name);
 

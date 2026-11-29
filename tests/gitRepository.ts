@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
+import type { RmOptions } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,15 @@ import { promisify } from 'node:util';
 import { forgetTemporaryDirectory, trackTemporaryDirectory } from './temporaryDirectoryHarness.ts';
 
 type RegisterCleanup = (cleanup: () => Promise<void>) => void;
+
+// A Git child process of a test that timed out can still write into the directory while the cleanup
+// removes it, so the removal retries the ENOTEMPTY that follows.
+const temporaryDirectoryRemovalOptions: RmOptions = {
+  recursive: true,
+  force: true,
+  maxRetries: 5,
+  retryDelay: 100,
+};
 
 export const git = async (cwd: string, ...commandArguments: string[]): Promise<string> => {
   const { stdout } = await promisify(execFile)('git', commandArguments, { cwd });
@@ -35,7 +45,7 @@ export const createTemporaryRepository = async (
   trackTemporaryDirectory(repositoryDirectory);
 
   registerCleanup(async () => {
-    await rm(repositoryDirectory, { recursive: true, force: true });
+    await rm(repositoryDirectory, temporaryDirectoryRemovalOptions);
     forgetTemporaryDirectory(repositoryDirectory);
   });
 
@@ -48,7 +58,7 @@ export const createTemporaryBareRepository = async (
   registerCleanup: RegisterCleanup,
 ): Promise<string> => {
   const repositoryDirectory = await mkdtemp(join(tmpdir(), 'tau-bare-repository-'));
-  registerCleanup(() => rm(repositoryDirectory, { recursive: true, force: true }));
+  registerCleanup(() => rm(repositoryDirectory, temporaryDirectoryRemovalOptions));
 
   await promisify(execFile)('git', ['init', '--quiet', '--bare'], { cwd: repositoryDirectory });
 
@@ -64,7 +74,7 @@ export const createTemporaryBareRoot = async (
   trackTemporaryDirectory(rootDirectory);
 
   registerCleanup(async () => {
-    await rm(rootDirectory, { recursive: true, force: true });
+    await rm(rootDirectory, temporaryDirectoryRemovalOptions);
     forgetTemporaryDirectory(rootDirectory);
   });
 

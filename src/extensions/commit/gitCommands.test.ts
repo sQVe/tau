@@ -15,6 +15,9 @@ import {
   unstageFiles,
 } from './gitCommands.js';
 
+// Sampled repository cases start up to 5 Git processes; the fake-runner cases start none.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const slowReadMilliseconds = 120_000;
 
 // Finishes a command after `slowReadMilliseconds`, unless the caller sets an earlier deadline.

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import {
@@ -12,6 +12,9 @@ import {
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
 import type { CommitInput } from './validation.js';
+
+// Sampled fixup cases start up to 30 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const prepareRepository = async () => {
   const directory = await createTemporaryRepository();

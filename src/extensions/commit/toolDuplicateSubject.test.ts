@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { git } from '../../../tests/gitRepository.js';
 import {
@@ -10,6 +10,9 @@ import {
   runCommand,
   writeRepositoryFile,
 } from './fixtures/commitTool.js';
+
+// Sampled duplicate-subject cases start up to 40 Git processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 it('folds a duplicate-subject fix into the later target', async () => {
   const directory = await createTemporaryRepository();
