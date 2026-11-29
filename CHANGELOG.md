@@ -1,5 +1,29 @@
 # tau
 
+## 1.6.13
+
+### Patch Changes
+
+- [#894](https://github.com/sQVe/tau/pull/894)
+  [`0ea1f6d`](https://github.com/sQVe/tau/commit/0ea1f6d9677c0b391ce5c6316766ca549c69b309) Thanks
+  [@sQVe](https://github.com/sQVe)! - Report a worker package snapshot that an abandoned install
+  keeps. When a launch stops while a package install still runs, the cleanup reports the snapshot it
+  kept, once per Pi session. The report requests a worker scan, so the notice does not wait for the
+  next launch or a worker event. If the manager ends before the notice shows, the liveness sweep
+  tries the removal again after its 24-hour unused window, and reports it if that removal also
+  fails.
+
+- [#892](https://github.com/sQVe/tau/pull/892)
+  [`b761949`](https://github.com/sQVe/tau/commit/b761949f0a60c2239976cc6f589c24d2500c7a69) Thanks
+  [@sQVe](https://github.com/sQVe)! - Give the remaining nine real-Git commit tests a 30 s budget,
+  track bare test repositories for exit cleanup, and report temporary directory removal failures at
+  process exit.
+
+- [#896](https://github.com/sQVe/tau/pull/896)
+  [`c7835ff`](https://github.com/sQVe/tau/commit/c7835ffb4a4d8d2f51e2d0dd8ac54bb1b3072d4f) Thanks
+  [@sQVe](https://github.com/sQVe)! - Add a regression test that pins that a full check runs a tool
+  its command starts in a child process from the checkout's mise pin. No behavior changes.
+
 ## 1.6.12
 
 ### Patch Changes
