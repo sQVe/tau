@@ -1,11 +1,12 @@
 import { appendFile, chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { declinedExec } from '../../../tests/declinedExecFake.js';
 import { createTemporaryRepository, git } from '../../../tests/gitRepository.js';
 import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
+import { sharedWaitMilliseconds, waitFor } from '../../../tests/waitHarness.js';
 import { createMutationCheckTool } from './mutationTool.js';
 import { createFullCheckTool } from './tool.js';
 
@@ -15,6 +16,10 @@ interface RunParameters {
   paths?: string[];
   maxMutants?: number;
 }
+
+// Sampled mutation cases start 64 Git and 2 Node processes; across the file, cases start from none
+// to three Node processes.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const changedParameters: RunParameters = { mode: 'changed', base: 'HEAD' };
 
@@ -147,20 +152,6 @@ const fixture = async () => {
     runCount,
     receivedArguments,
   };
-};
-
-const waitFor = async (condition: () => Promise<boolean> | boolean) => {
-  for (let attempt = 0; attempt < 1000; attempt += 1) {
-    if (await condition()) {
-      return;
-    }
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10);
-    });
-  }
-
-  throw new Error('Timed out waiting for the condition.');
 };
 
 const textOf = (result: { content: { type: string; text?: string }[] }): string => {
@@ -407,7 +398,13 @@ it('waits on the lock of a running mutation check for a full check of the same r
 
   const mutation = run();
 
-  await waitFor(async () => (await runCount()) === 1);
+  const deadline = Date.now() + sharedWaitMilliseconds;
+
+  await waitFor(
+    async () => (await runCount()) === 1,
+    'the running mutation check to start',
+    deadline,
+  );
 
   const updates: string[] = [];
 
@@ -427,7 +424,7 @@ it('waits on the lock of a running mutation check for a full check of the same r
     context as never,
   );
 
-  await waitFor(() => updates.length > 0);
+  await waitFor(() => updates.length > 0, 'the full check to report its wait', deadline);
   await appendFile(gate, '');
 
   const [mutationResult, fullCheckResult] = await Promise.all([mutation, fullCheck]);
@@ -456,20 +453,26 @@ it('waits on the lock of a running full check for a mutation check of the same r
     pollMilliseconds: 10,
   }).execute('call', {}, undefined, undefined, context as never);
 
-  await waitFor(async () => {
-    try {
-      await readFile(join(directory, 'started'));
+  const deadline = Date.now() + sharedWaitMilliseconds;
 
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  await waitFor(
+    async () => {
+      try {
+        await readFile(join(directory, 'started'));
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    'the running full check to write its start file',
+    deadline,
+  );
 
   const updates: string[] = [];
   const mutation = run(changedParameters, updates);
 
-  await waitFor(() => updates.length > 0);
+  await waitFor(() => updates.length > 0, 'the mutation check to report its wait', deadline);
   await appendFile(gate, '');
 
   const [fullCheckResult, mutationResult] = await Promise.all([fullCheck, mutation]);

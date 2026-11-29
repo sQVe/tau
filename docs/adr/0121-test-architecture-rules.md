@@ -21,6 +21,11 @@ appears in several places. Three problems follow.
 No written rule says where a test belongs, what to fake, or where a fixture lives. Agents copy the
 nearest file, and the drift grows.
 
+Vitest's default 5 s `testTimeout` suits in-process tests, because it bounds the test's own work. A
+test that starts real processes also waits for process spawn, scheduling, and I/O. Its wall time
+then follows machine load and can pass 5 s while the test itself makes no progress, so the default
+reports a timeout without naming the cause.
+
 ## Decision
 
 Tau follows [shared ADR 0007](../stomme/shared/adr/0007-test-placement-and-fakes.md) for test
@@ -35,6 +40,11 @@ Tau narrows the shared rules:
 - Pi sessions and real `hc` run only in `tests/*.integration.test.ts`. This sets where the
   integration tests of ADR 0005 live.
 - Split a test file over 1,000 lines in the pull request that splits its owner.
+- The default 5 s test budget is for in-process tests. A file whose tests start real processes sets
+  `testTimeout` and `hookTimeout` together, once, with `vi.setConfig`, and a comment names the work
+  each test starts. An inner wait sets a deadline below that budget and asserts with a message that
+  names its condition. Change a budget only with a measured change in the work, and never cite an
+  ADR or a ticket in a code comment.
 
 ## Consequences
 
@@ -60,3 +70,9 @@ suffixes gives the same grouping, and agents place files in a flat directory mor
 
 Keep the current practice and let reviewers correct files one by one. Rejected because agents copy
 nearby files, so each unwritten pattern spreads.
+
+### One global test timeout increase
+
+Raise `testTimeout` for every test file instead of setting a budget per file. Rejected because
+in-process tests would then wait 30 s for a hang that the 5 s default reports, and a higher budget
+would hide slow in-process work. A file budget keeps the default for tests that start no processes.
