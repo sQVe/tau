@@ -902,7 +902,7 @@ it('a launch cancelled during the model readback reports the cancellation', asyn
   const started = error as StartedTabError;
 
   expect(started.cause).toBeInstanceOf(Error);
-  expect((started.cause as Error).message).toBe('The started model readback was cancelled.');
+  expect((started.cause as Error).cause).toBe(reason);
   expect(started.message).toContain('The started model readback was cancelled');
   expect(started.message).toContain('hc kill t-new');
 });
