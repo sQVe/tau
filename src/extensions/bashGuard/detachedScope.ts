@@ -1,15 +1,15 @@
 import type { ShellCommand, ShellInput, ShellRedirection } from '../../shell/shell.js';
-import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis/wrapperAnalysis.js';
 import {
-  discardsTarget,
   isDescriptor,
   isDevNull,
   streamsOf,
   targetOf,
   terminal,
   unknownTarget,
-} from './detachedStreams.js';
-import type { StreamTarget, Streams } from './detachedStreams.js';
+} from '../../shell/shellStreams.js';
+import type { StreamTarget, Streams } from '../../shell/shellStreams.js';
+import { runsRedirectionsOnlyExec } from '../../wrapperAnalysis/wrapperAnalysis.js';
+import { discardsTarget } from './detachedStreams.js';
 
 export interface CompoundScope {
   commands: readonly ShellCommand[];

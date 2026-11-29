@@ -1,6 +1,8 @@
 import { parseShell } from '../../shell/shell.js';
 import type { ShellCommand, ShellInput, ShellRedirection } from '../../shell/shell.js';
 import { shellNameOf, shellScriptOf } from '../../shell/shellScript.js';
+import { isDescriptor, isDevNull, streamsOf } from '../../shell/shellStreams.js';
+import type { StreamTarget, Streams } from '../../shell/shellStreams.js';
 import {
   detachesProcess,
   runsRedirectionsOnlyExec,
@@ -13,14 +15,7 @@ import {
   pipelineStdout,
 } from './detachedScope.js';
 import type { CompoundScope } from './detachedScope.js';
-import {
-  discardsStderr,
-  isDescriptor,
-  isDevNull,
-  showsStderr,
-  streamsOf,
-} from './detachedStreams.js';
-import type { StreamTarget, Streams } from './detachedStreams.js';
+import { discardsStderr, showsStderr } from './detachedStreams.js';
 
 export interface DetachedOutputFacts {
   toolName: string;

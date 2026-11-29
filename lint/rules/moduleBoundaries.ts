@@ -157,7 +157,7 @@ export const moduleList: readonly ModuleDeclaration[] = [
     entry: 'sessionMessage/sessionMessage',
     publicFiles: ['sessionMessage/askResult'],
   },
-  { name: 'shell', entry: 'shell/shell', publicFiles: ['shell/shellScript'] },
+  { name: 'shell', entry: 'shell/shell', publicFiles: ['shell/shellScript', 'shell/shellStreams'] },
   { name: 'skillTools', entry: 'skillTools', publicFiles: [] },
   { name: 'tabName', entry: 'tabName', publicFiles: [] },
   { name: 'tau', entry: 'tau/tau', publicFiles: ['tau/tauArtifact', 'tau/tauSelection'] },
