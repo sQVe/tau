@@ -305,13 +305,13 @@ it('sends no signal to the group after an idle stop returns', async () => {
 const miseShim = (pinnedBin: string, invocationFile: string, environmentFile: string): string =>
   `#!/bin/sh
 printf '%s\\n' "$0" "$@" > '${invocationFile}'
-set | while IFS= read -r line; do case "$line" in MISE_*=*|TAU_CHECK_INHERITED=*) printf '%s\\n' "$line" ;; esac; done > '${environmentFile}'
+set | while IFS= read -r line; do case "$line" in MISE_*=*|TAU_CHECK_INHERITED=*) name=\${line%%=*}; value=\${line#*=}; value=\${value#"'"}; value=\${value%"'"}; printf '%s=%s\\n' "$name" "$value" ;; esac; done > '${environmentFile}'
 shift 2
 PATH='${pinnedBin}':"$PATH" exec "$@"
 `;
 
-const missingMiseNote =
-  'Found mise.toml in the checkout, but no mise executable is on PATH. Running the command without mise.';
+const missingMiseNote = (file: string) =>
+  `Found ${file} in the checkout, but no mise executable is on PATH. Running the command without mise.`;
 
 const parseEnvironment = (text: string): Record<string, string> => {
   const lines = text.split('\n').filter((line) => line.includes('='));
@@ -456,7 +456,7 @@ it('runs the tool that mise pins ahead of an older one on PATH', async () => {
 });
 
 it('runs the configured command unchanged and notes a missing mise executable', async () => {
-  const { root, bin } = await miseFixture();
+  const { root, bin } = await miseFixture('none');
 
   await writeFile(join(root, '.tool-versions'), 'github:sQVe/stomme 0.2.10\n');
 
@@ -465,7 +465,7 @@ it('runs the configured command unchanged and notes a missing mise executable', 
   const stdout = await readFile(result.stdoutPath ?? '', 'utf8');
 
   expect(result.passed).toBe(true);
-  expect(log.split('\n')[0]).toBe(missingMiseNote);
+  expect(log.split('\n')[0]).toBe(missingMiseNote('.tool-versions'));
   expect(stdout).toContain('plain');
   expect(stdout).not.toContain('Found');
 });
@@ -476,7 +476,7 @@ it.each([
     'file',
     'relativePath',
     false,
-    missingMiseNote,
+    missingMiseNote('mise.toml'),
   ],
   ['runs the pinned tool from a .mise.toml config', 'dotfile', 'wrappedPath', true, 'pinned'],
   ['skips a PATH entry that holds a directory named mise', 'file', 'directoryPath', true, 'pinned'],
