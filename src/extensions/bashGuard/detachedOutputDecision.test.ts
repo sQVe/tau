@@ -7,7 +7,11 @@ import {
   nohupClose,
 } from '../../../tests/bashGuardCommands.js';
 import { quoteShellArgument } from '../../shell/shell.js';
-import { decideDetachedOutput, unreadableStdinReason } from './detachedOutputDecision.js';
+import {
+  decideDetachedOutput,
+  scriptFileReason,
+  unreadableStdinReason,
+} from './detachedOutputDecision.js';
 
 const blocks = (command: string): boolean =>
   decideDetachedOutput({ toolName: 'bash', command })?.block === true;
@@ -964,6 +968,31 @@ it('names an unreadable standard input when a heredoc has no body', () => {
   });
 
   expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('names an unreadable standard input when a pipeline feeds a shell', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: `printf 'cmd 2>/dev/null' | bash &`,
+  });
+
+  expect(blockedOutputReason(decision)).toBe(unreadableStdinReason);
+});
+
+it('allows a shell whose stdin duplicates a closed descriptor', () => {
+  expect(decideDetachedOutput({ toolName: 'bash', command: 'bash <&- &' })).toBeUndefined();
+});
+
+it('allows a shell whose stdin duplicates the null device', () => {
+  expect(
+    decideDetachedOutput({ toolName: 'bash', command: 'bash 3</dev/null 0<&3 &' }),
+  ).toBeUndefined();
+});
+
+it('names a script file a duplicated stdin descriptor resolves to', () => {
+  const decision = decideDetachedOutput({ toolName: 'bash', command: 'bash 3<script.sh 0<&3 &' });
+
+  expect(blockedOutputReason(decision)).toBe(scriptFileReason);
 });
 
 it('fails closed when the command nests deeper than the parser inspects', () => {

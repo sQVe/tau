@@ -18,6 +18,8 @@ export interface CompoundScope {
   enclosingByIndex: Map<string, Streams>;
   groups: readonly EnclosingGroup[];
   execs: readonly ExecCommand[];
+  // The indices whose standard input comes from an earlier pipeline element.
+  pipedInputs: ReadonlySet<number>;
 }
 
 interface EnclosingGroup {
@@ -283,12 +285,17 @@ export const compoundScope = (
 ): CompoundScope => {
   const groups: EnclosingGroup[] = [];
   const execs: ExecCommand[] = [];
+  const pipedInputs = new Set<number>();
 
   for (const [index, command] of commands.entries()) {
     const start = command.group;
 
     if (start !== undefined && start >= from) {
       groups.push({ closing: command, closingIndex: index, start });
+    }
+
+    if (command.pipeTarget !== undefined) {
+      pipedInputs.add(command.pipeTarget);
     }
 
     if (changesShellStreams(command)) {
@@ -298,7 +305,7 @@ export const compoundScope = (
 
   groups.sort((left, right) => left.start - right.start || right.closingIndex - left.closingIndex);
 
-  return { commands, inherited, from, enclosingByIndex: new Map(), groups, execs };
+  return { commands, inherited, from, enclosingByIndex: new Map(), groups, execs, pipedInputs };
 };
 
 // The cache key includes the pipe target, because a caller that passes another target for the same
