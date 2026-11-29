@@ -427,18 +427,39 @@ it('reports an effect member read through a computed destructuring key', () => {
   ]);
 });
 
+it('does not report an effect member read on a rest binding', () => {
+  const source = 'const { ...rest } = globalThis;\nexport const read = rest.env;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report an effect member read on a renamed or nested destructured binding', () => {
   const renamed = 'const { config: process } = globalThis;\nexport const read = process.env;\n';
 
   const nested = 'const { config: { process } } = globalThis;\nexport const read = process.env;\n';
 
   const element = 'const [process] = globalThis.list;\nexport const read = process.env;\n';
-  const rest = 'const { ...rest } = globalThis;\nexport const read = rest.env;\n';
 
   expect(impurities('src/pure/decide.ts', renamed, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', nested, testRegistry)).toEqual([]);
   expect(impurities('src/pure/decide.ts', element, testRegistry)).toEqual([]);
-  expect(impurities('src/pure/decide.ts', rest, testRegistry)).toEqual([]);
+});
+
+it('reports an effect member read through an alias of a global name', () => {
+  const source = 'const clock = Date;\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:2: Date.now',
+  ]);
+});
+
+it('reports an effect member read on an alias reassigned to another global', () => {
+  const source =
+    'let clock = globalThis.Date;\nclock = globalThis.performance;\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:3: performance.now',
+  ]);
 });
 
 it('does not report an effect member read on an alias that is reassigned', () => {

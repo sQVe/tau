@@ -33,11 +33,11 @@ interface WrappedExpression {
 export interface BindingScopes {
   declare: (name: string, kind: BindingKind) => void;
   declareBinding: (name: string, binding: Binding, functionScope: boolean) => void;
-  clearGlobalPath: (name: string) => void;
   enter: (functionScope: boolean) => void;
   exit: () => void;
   globalPathOf: (name: string) => string | undefined;
   kindOf: (name: string) => BindingKind | undefined;
+  setGlobalPath: (name: string, globalPath: string | undefined) => void;
   setLoopIterable: (node: Expression | null) => void;
   takeLoopIterable: () => Expression | null;
 }
@@ -183,12 +183,11 @@ export const createBindingScopes = (): BindingScopes => {
 
   const globalPathOf = (name: string): string | undefined => bindingOf(name)?.globalPath;
 
-  // An assignment can replace the value a binding was declared with.
-  const clearGlobalPath = (name: string): void => {
+  const setGlobalPath = (name: string, globalPath: string | undefined): void => {
     const binding = bindingOf(name);
 
     if (binding !== undefined) {
-      binding.globalPath = undefined;
+      binding.globalPath = globalPath;
     }
   };
 
@@ -207,13 +206,13 @@ export const createBindingScopes = (): BindingScopes => {
   };
 
   return {
-    clearGlobalPath,
     declare,
     declareBinding,
     enter,
     exit,
     globalPathOf,
     kindOf,
+    setGlobalPath,
     setLoopIterable,
     takeLoopIterable,
   };
@@ -325,7 +324,11 @@ const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): str
   const value = unwrapExpression(node);
 
   if (value.type === 'Identifier') {
-    return isGlobalObjectRoot(bindings, value.name) ? '' : bindings.globalPathOf(value.name);
+    if (bindings.kindOf(value.name) !== undefined) {
+      return bindings.globalPathOf(value.name);
+    }
+
+    return isGlobalObjectRoot(bindings, value.name) ? '' : value.name;
   }
 
   if (value.type !== 'MemberExpression') {
@@ -340,6 +343,15 @@ const globalPathOfNode = (bindings: BindingScopes, node: Expression | null): str
   }
 
   return propertyPath(parent, key);
+};
+
+// An assignment replaces the value a binding holds, so its global path follows the right side.
+export const assignGlobalPath = (
+  bindings: BindingScopes,
+  name: string,
+  value: Expression,
+): void => {
+  bindings.setGlobalPath(name, globalPathOfNode(bindings, value));
 };
 
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {

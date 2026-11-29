@@ -13,6 +13,7 @@ import type {
 
 import { pureLibraries } from './pureModuleRegistry.js';
 import {
+  assignGlobalPath,
   createBindingScopes,
   declareFunctions,
   declareVariables,
@@ -187,7 +188,7 @@ const effectVisitors = (
     }
 
     if (node.left.type === 'Identifier') {
-      bindings.clearGlobalPath(node.left.name);
+      assignGlobalPath(bindings, node.left.name, node.right);
     }
   },
   CallExpression: (node) => {
