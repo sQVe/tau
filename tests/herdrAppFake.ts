@@ -12,7 +12,10 @@ import type { ExecCall, ExecFake } from './execFake.js';
 
 export type HerdrAppCommand = 'ls' | 'pane.split' | 'space.new' | 'tab.new';
 
-type LaunchCommand = Extract<HerdrAppCommand, 'space.new' | 'tab.new'>;
+// A launch starts a terminal.
+type LaunchCommand = Extract<HerdrAppCommand, 'pane.split' | 'space.new' | 'tab.new'>;
+
+type SpaceOrTabCommand = Extract<HerdrAppCommand, 'space.new' | 'tab.new'>;
 
 type HerdrAppSpace = Omit<HerdrSpace, 'machine'> & { machine?: string | null };
 
@@ -40,6 +43,16 @@ const commands = new Set<HerdrAppCommand>(['ls', 'pane.split', 'space.new', 'tab
 
 const isHerdrAppCommand = (value: string | undefined): value is HerdrAppCommand =>
   isCommandOf(commands, value);
+
+const launchCommands = new Set<LaunchCommand>(['pane.split', 'space.new', 'tab.new']);
+
+const isLaunchCommand = (value: string | undefined): value is LaunchCommand =>
+  isCommandOf(launchCommands, value);
+
+const spaceOrTabCommands = new Set<SpaceOrTabCommand>(['space.new', 'tab.new']);
+
+const isSpaceOrTabCommand = (value: string | undefined): value is SpaceOrTabCommand =>
+  isCommandOf(spaceOrTabCommands, value);
 
 const commandOf = (
   command: string,
@@ -72,7 +85,7 @@ const listedSpaces = (spaces: HerdrAppFakeOptions['spaces']) =>
     tabs: [],
   }));
 
-const tabReply = (commandArguments: readonly string[]): string => {
+const tabSpaceOf = (commandArguments: readonly string[]): string => {
   const space = argumentAfter(commandArguments, '--space');
 
   if (space === undefined) {
@@ -83,8 +96,11 @@ const tabReply = (commandArguments: readonly string[]): string => {
     throw new Error(`tab.new --space needs a value, got the flag ${space}`);
   }
 
-  return launchReply(space);
+  return space;
 };
+
+const tabReply = (commandArguments: readonly string[]): string =>
+  launchReply(tabSpaceOf(commandArguments));
 
 // Every launch answers with the same terminal, `t-new`, so the fake models one terminal at a time.
 // A test that needs two live terminals must override the reply.
@@ -177,6 +193,17 @@ const startedForegroundOf = (
   return { pid: 1, name: 'pi', argv: ['pi', ...modelArguments], cwd };
 };
 
+const launchForegroundOf = (
+  key: LaunchCommand,
+  commandArguments: readonly string[],
+): StartedForeground | undefined => {
+  if (key === 'tab.new') {
+    tabSpaceOf(commandArguments);
+  }
+
+  return startedForegroundOf(commandArguments);
+};
+
 const liveReply = (address: string, foreground: StartedForeground | undefined): string => {
   const reply =
     foreground === undefined ? { address, state: 'live' } : { address, state: 'live', foreground };
@@ -211,8 +238,7 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
         return (commandArguments) => {
           const delimiter = commandArguments.indexOf('--');
 
-          const address =
-            delimiter === -1 ? commandArguments.at(-1) : commandArguments[delimiter + 1];
+          const address = delimiter === -1 ? undefined : commandArguments[delimiter + 1];
 
           if (address === undefined || address === '') {
             throw new Error('hc get needs a terminal address');
@@ -247,10 +273,11 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
   });
 
   const exec: Exec = async (command, commandArguments, execOptions) => {
-    // Resolve a malformed launch before the inner fake records it, so a test mistake fails at the
-    // fake boundary without a half-applied launch.
-    const launchForeground =
-      command === 'herdr-app' ? startedForegroundOf(commandArguments) : undefined;
+    const key = commandOf(command, commandArguments);
+
+    // The launch commands, pane.split, space.new, and tab.new, are resolved before the inner fake
+    // records the call, so a test mistake fails at the fake boundary without a half-applied launch.
+    const foreground = isLaunchCommand(key) ? launchForegroundOf(key, commandArguments) : undefined;
 
     const result = await execFake.exec(command, commandArguments, execOptions);
 
@@ -258,8 +285,6 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
       const terminal = terminalFromReply(result.stdout);
 
       if (terminal !== undefined) {
-        const foreground = launchForeground;
-
         startedTerminals.add(terminal);
 
         if (foreground === undefined) {
@@ -276,15 +301,11 @@ export const createHerdrAppFake = (options: HerdrAppFakeOptions = {}): ExecFake<
   return { ...execFake, exec };
 };
 
-const launchCommands = new Set<LaunchCommand>(['space.new', 'tab.new']);
-
-const isLaunchCommand = (value: string | undefined): value is LaunchCommand =>
-  isCommandOf(launchCommands, value);
-
 export const commandArgumentsOf = (calls: readonly ExecCall[]): string[][] =>
   calls.map(({ commandArguments }) => commandArguments);
 
 export const spaceOrTabLaunchesOf = (fake: ExecFake<HerdrAppCommand>): ExecCall[] =>
   fake.calls.filter(
-    ({ commandArguments }) => commandArguments[0] === 'do' && isLaunchCommand(commandArguments[1]),
+    ({ commandArguments }) =>
+      commandArguments[0] === 'do' && isSpaceOrTabCommand(commandArguments[1]),
   );
