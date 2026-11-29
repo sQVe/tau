@@ -311,6 +311,13 @@ it('does not report an effect member read on a local object', () => {
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('does not report an effect member read on a local that shadows a global object', () => {
+  const source =
+    'const globalThis = { Date: { now: 1 } };\nexport const read = () => globalThis.Date.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
 it('does not report a member call on a local object', () => {
   const objectSource = 'const handlers = { fetch: () => 1 };\nhandlers.fetch("x");\n';
   const parameterSource = 'export const go = (handlers) => handlers.fetch("x");\n';
