@@ -228,16 +228,17 @@ const streakAfter = (attempt: ReadAttempt, nonPiSince: number | undefined): numb
     return nonPiSince;
   }
 
-  const failedRead = attempt.argv === undefined && attempt.failure !== undefined;
-  const noForeground = attempt.argv === undefined && attempt.failure === undefined;
-  const transientWrapper = attempt.argv !== undefined && runsShellScript(attempt.argv);
-  const keepsDeadline = noForeground || transientWrapper;
+  const { argv, failure } = attempt;
 
-  if (keepsDeadline) {
+  if (argv === undefined) {
+    return failure === undefined ? undefined : nonPiSince;
+  }
+
+  if (runsShellScript(argv)) {
     return undefined;
   }
 
-  return failedRead ? nonPiSince : (nonPiSince ?? Date.now());
+  return nonPiSince ?? Date.now();
 };
 
 const pollStartedModel = async (
