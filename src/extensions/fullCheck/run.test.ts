@@ -302,7 +302,6 @@ it('sends no signal to the group after an idle stop returns', async () => {
   expect(signalled).toEqual([]);
 });
 
-// The shim writes only MISE_* and the test marker with builtins, so no secret reaches the file.
 const miseShim = (pinnedBin: string, invocationFile: string, environmentFile: string): string =>
   `#!/bin/sh
 printf '%s\\n' "$0" "$@" > '${invocationFile}'
@@ -326,7 +325,6 @@ const parseEnvironment = (text: string): Record<string, string> => {
   return Object.fromEntries(entries);
 };
 
-// A checkout with every PATH layout the search can meet, so a test varies only its PATH.
 const miseFixture = async (config: 'file' | 'none' | 'directory' | 'loop' = 'file') => {
   const root = await createTemporaryRepository(onTestFinished, 'tau-full-check-mise-');
   const directory = temporaryDirectory(onTestFinished, 'tau-full-check-mise-path-');
