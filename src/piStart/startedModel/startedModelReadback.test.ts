@@ -349,7 +349,8 @@ it.each<[string, readonly string[]]>([
   }
 });
 
-// A shell wrapper whose `--stdin` word makes it read the terminal, not the script file operand.
+// A shell whose `--stdin` word makes its operands positional, so it reads the terminal instead of
+// the script file.
 const readStdinShellForeground = async (): Promise<readonly string[] | undefined> => [
   'bash',
   '--stdin',
@@ -357,6 +358,9 @@ const readStdinShellForeground = async (): Promise<readonly string[] | undefined
 ];
 
 it('reports a foreground that --stdin makes read the terminal instead of the script file', async () => {
+  const startedAt = Date.now();
+  let settledAt = 0;
+
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
 
   try {
@@ -366,8 +370,19 @@ it('reports a foreground that --stdin makes read the terminal instead of the scr
       model: undefined,
       message: undefined,
       signal: undefined,
-      deadline: Date.now() + 30_000,
-    }).catch((error: unknown) => error);
+      deadline: startedAt + 30_000,
+    }).then(
+      (value) => {
+        settledAt = Date.now();
+
+        return value;
+      },
+      (error: unknown) => {
+        settledAt = Date.now();
+
+        return error;
+      },
+    );
 
     await vi.advanceTimersByTimeAsync(readbackNoForegroundBudgetMilliseconds + 1_000);
 
@@ -375,6 +390,11 @@ it('reports a foreground that --stdin makes read the terminal instead of the scr
 
     expect(outcome).toBeInstanceOf(Error);
     expect((outcome as Error).message).toContain('The started model on terminal t-new is unknown');
+
+    const elapsed = settledAt - startedAt;
+
+    expect(elapsed).toBeGreaterThanOrEqual(readbackNoForegroundBudgetMilliseconds);
+    expect(elapsed).toBeLessThan(30_000);
   } finally {
     vi.useRealTimers();
   }
