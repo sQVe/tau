@@ -48,8 +48,9 @@ export interface ScopeFacts {
   exit: () => void;
   exitConditional: () => void;
   exitList: () => void;
-  exitLoop: () => void;
+  exitLoop: (node: ForInStatement | ForOfStatement) => void;
   suspend: () => void;
+  suspendDeclaration: (declaration: VariableDeclaration) => void;
   candidateGlobalPathsOf: (node: Identifier) => string[];
   definiteGlobalPathOf: (node: Identifier) => string | undefined;
   kindOf: (node: Identifier) => BindingKind | undefined;

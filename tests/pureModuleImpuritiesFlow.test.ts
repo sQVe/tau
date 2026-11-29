@@ -460,6 +460,42 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nasync function outer() {\n  await reset();\n}\nawait outer();\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:8: Date.now'],
+    name: 'reports an effect member read after a literal writes after a for-await loop',
+    source:
+      'let clock = globalThis.Date;\n(async function () {\n  for await (const item of items) {\n    item;\n  }\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited literal writes after a for-await loop',
+    source:
+      'let clock = globalThis.Date;\nawait (async function () {\n  for await (const item of items) {\n    item;\n  }\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: ['src/pure/decide.ts:6: Date.now'],
+    name: 'reports an effect member read after a literal writes after an await-using declaration',
+    source:
+      'let clock = globalThis.Date;\n(async function () {\n  await using resource = open();\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after an awaited literal writes after an await-using declaration',
+    source:
+      'let clock = globalThis.Date;\nawait (async function () {\n  await using resource = open();\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a literal writes after a plain for-of loop',
+    source:
+      'let clock = globalThis.Date;\n(function () {\n  for (const item of items) {\n    item;\n  }\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
+  {
+    expected: [],
+    name: 'does not report an effect member read after a literal writes after a plain using declaration',
+    source:
+      'let clock = globalThis.Date;\n(function () {\n  using resource = open();\n  clock = { now: 1 };\n})();\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {

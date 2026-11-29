@@ -36,7 +36,6 @@ import type { ScopeVariables } from './pureModuleScopeManager.js';
 interface Write {
   at: number;
   body: { end: number; start: number } | undefined;
-  list: StatementList;
   path: string | undefined;
   suspended: boolean;
   top: boolean;
@@ -150,6 +149,7 @@ export const flowVisitors = (facts: ScopeFacts): VisitorObject => ({
   TryStatement: facts.enterConditional,
   'TryStatement:exit': facts.exitConditional,
   VariableDeclaration: facts.declare,
+  'VariableDeclaration:exit': facts.suspendDeclaration,
   WhileStatement: facts.enterConditional,
   'WhileStatement:exit': facts.exitConditional,
 });
@@ -223,7 +223,6 @@ export const createAliasFlow = (
     frame.definite.set(variable, {
       at,
       body: undefined,
-      list: currentList(),
       path,
       suspended,
       top: writeTop(frame),
@@ -469,6 +468,14 @@ export const createAliasFlow = (
     currentFrame().suspended = true;
   };
 
+  // An `await using` declaration awaits its value before the next statement runs, so it suspends the
+  // frame like an `await`.
+  const suspendDeclaration = (node: VariableDeclaration): void => {
+    if (node.kind === 'await using') {
+      suspend();
+    }
+  };
+
   const recordEffect = (frame: Frame): void => {
     if (frame.owner === undefined && frame.node === undefined) {
       return;
@@ -572,7 +579,6 @@ export const createAliasFlow = (
         frame.heads.set(variable, {
           at: body.start,
           body,
-          list: currentList(),
           path: binding.path,
           suspended: frame.suspended,
           top: false,
@@ -583,7 +589,7 @@ export const createAliasFlow = (
     loopRestores.push(restores);
   };
 
-  const exitLoop = (): void => {
+  const exitLoop = (node: ForInStatement | ForOfStatement): void => {
     const frame = currentFrame();
 
     for (const [variable, previous] of loopRestores.pop() ?? []) {
@@ -595,6 +601,11 @@ export const createAliasFlow = (
     }
 
     conditionalDepth -= 1;
+
+    // A `for await` loop suspends the frame like an `await`, so a write after it may not run.
+    if (node.type === 'ForOfStatement' && node.await) {
+      suspend();
+    }
   };
 
   // A hoisted declaration is walked after a call that reaches it, so the call reads its writes now.
@@ -714,5 +725,6 @@ export const createAliasFlow = (
     exitList,
     exitLoop,
     suspend,
+    suspendDeclaration,
   };
 };
