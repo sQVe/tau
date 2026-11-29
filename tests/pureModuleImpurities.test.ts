@@ -498,6 +498,15 @@ it('does not apply a function assignment to a shadowed binding', () => {
   ]);
 });
 
+it('reports an effect member read after a function assigns an outer binding', () => {
+  const source =
+    'let clock = { now: 1 };\nexport const read = () => {\n  clock = globalThis.Date;\n  return clock.now;\n};\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:4: Date.now',
+  ]);
+});
+
 it('does not report an effect member read after an assignment in the same function', () => {
   const source =
     'let clock = globalThis.Date;\nexport const read = () => {\n  clock = { now: 1 };\n  return clock.now;\n};\n';
