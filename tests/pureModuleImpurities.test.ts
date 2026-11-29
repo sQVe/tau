@@ -484,6 +484,22 @@ it('does not report an effect member read on an alias that is reassigned', () =>
   expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
 });
 
+it('does not report an effect member read after an uncalled assignment', () => {
+  const source =
+    'let clock = { now: 1 };\nconst install = () => {\n  clock = globalThis.performance;\n};\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([]);
+});
+
+it('reports an effect member read before an uncalled assignment clears the path', () => {
+  const source =
+    'let clock = globalThis.Date;\nconst reset = () => {\n  clock = 1;\n};\nexport const read = clock.now;\n';
+
+  expect(impurities('src/pure/decide.ts', source, testRegistry)).toEqual([
+    'src/pure/decide.ts:5: Date.now',
+  ]);
+});
+
 it('does not report a member call on a local object', () => {
   const objectSource = 'const handlers = { fetch: () => 1 };\nhandlers.fetch("x");\n';
   const parameterSource = 'export const go = (handlers) => handlers.fetch("x");\n';

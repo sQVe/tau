@@ -17,6 +17,12 @@ import type {
 type BindingKind = 'escaping' | 'function' | 'local';
 
 interface Binding {
+  depth: number;
+  globalPath: string | undefined;
+  kind: BindingKind;
+}
+
+interface DeclaredBinding {
   globalPath: string | undefined;
   kind: BindingKind;
 }
@@ -32,7 +38,7 @@ interface WrappedExpression {
 
 export interface BindingScopes {
   declare: (name: string, kind: BindingKind) => void;
-  declareBinding: (name: string, binding: Binding, functionScope: boolean) => void;
+  declareBinding: (name: string, binding: DeclaredBinding, functionScope: boolean) => void;
   enter: (functionScope: boolean) => void;
   exit: () => void;
   globalPathOf: (name: string) => string | undefined;
@@ -122,6 +128,7 @@ export const importedBindings = (program: Program): Set<string> =>
 
 export const createBindingScopes = (): BindingScopes => {
   const scopes: BindingScope[] = [{ bindings: new Map(), functionScope: true }];
+  let functionDepth = 0;
   let loopIterable: Expression | null = null;
 
   const currentScope = (): BindingScope => {
@@ -144,10 +151,10 @@ export const createBindingScopes = (): BindingScopes => {
     return scope;
   };
 
-  const declareBinding = (name: string, binding: Binding, functionScope: boolean): void => {
+  const declareBinding = (name: string, binding: DeclaredBinding, functionScope: boolean): void => {
     const scope = functionScope ? nearestFunctionScope() : currentScope();
 
-    scope.bindings.set(name, binding);
+    scope.bindings.set(name, { ...binding, depth: functionDepth });
   };
 
   const declare = (name: string, kind: BindingKind): void => {
@@ -156,6 +163,10 @@ export const createBindingScopes = (): BindingScopes => {
 
   const enter = (functionScope: boolean): void => {
     scopes.push({ bindings: new Map(), functionScope });
+
+    if (functionScope) {
+      functionDepth += 1;
+    }
   };
 
   const exit = (): void => {
@@ -163,7 +174,11 @@ export const createBindingScopes = (): BindingScopes => {
       throw new Error('the binding scope stack would empty');
     }
 
-    scopes.pop();
+    const scope = scopes.pop();
+
+    if (scope?.functionScope === true) {
+      functionDepth -= 1;
+    }
   };
 
   // The innermost binding wins, so a local that shadows an import or a parameter does not escape.
@@ -183,10 +198,11 @@ export const createBindingScopes = (): BindingScopes => {
 
   const globalPathOf = (name: string): string | undefined => bindingOf(name)?.globalPath;
 
+  // A function that runs later, or never, cannot change the value a binding holds now.
   const setGlobalPath = (name: string, globalPath: string | undefined): void => {
     const binding = bindingOf(name);
 
-    if (binding !== undefined) {
+    if (binding?.depth === functionDepth) {
       binding.globalPath = globalPath;
     }
   };
