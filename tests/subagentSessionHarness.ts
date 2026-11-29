@@ -19,6 +19,7 @@ import { skillTools } from '../src/skillTools.js';
 import { initializeRepository } from './gitRepository.js';
 import type { HcSession } from './hcSessionHarness.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
+import { readWorkerEndReason } from './workerEndReasonHarness.js';
 
 type Removal = () => Promise<void> | void;
 
@@ -72,6 +73,14 @@ const pollsPerTerminalCheck = 10;
 
 // A worker saves its report and then exits, so a finished terminal only means the wait failed when
 // the assignment still lacks what the wait asks for after one more read.
+const savedEndReason = async (saved: Assignment | undefined): Promise<string | undefined> => {
+  if (saved === undefined) {
+    return undefined;
+  }
+
+  return readWorkerEndReason(saved.session.file, saved.createdAt);
+};
+
 const throwIfWorkerEnded = async (
   worker: ObservedWorker,
   isDone: (assignment: Assignment | undefined) => assignment is Assignment,
@@ -82,14 +91,18 @@ const throwIfWorkerEnded = async (
     return;
   }
 
-  if (isDone(await readAssignment(worker.assignmentFilePath))) {
+  const saved = await readAssignment(worker.assignmentFilePath);
+
+  if (isDone(saved)) {
     return;
   }
 
   const exitCode = String(terminal.exit_code ?? 'unknown');
+  const reason = await savedEndReason(saved);
+  const reasonText = reason === undefined ? '' : ` ${reason}`;
 
   throw new Error(
-    `Worker terminal ${worker.workerAddress} ended (exit code ${exitCode}) before it saved a report or a question to ${worker.assignmentFilePath}.`,
+    `Worker terminal ${worker.workerAddress} ended (exit code ${exitCode}) before it saved a report or a question to ${worker.assignmentFilePath}.${reasonText}`,
   );
 };
 
