@@ -6,7 +6,7 @@ export const showsStderr = (streams: Streams): boolean => {
   const stderr = targetOf(streams, 2);
 
   const writesVisibleFile =
-    stderr.kind === 'file' && stderr.access === 'writable' && !isDevNull(stderr.path);
+    stderr.kind === 'file' && stderr.access !== 'readOnly' && !isDevNull(stderr.path);
 
   return stderr.kind === 'terminal' || writesVisibleFile;
 };

@@ -17,3 +17,7 @@ Bash reports the second failure with exit 126 and
 exit 0 under the repository's test runner. The guard's verdict does not depend on that status. The
 decision case pins that no code runs, accepts either status, and asserts the message when bash
 reports 126.
+
+A standard input bash opens for writing only, such as `sh 0>log`, carries no code, so the commit
+guard no longer reads `log` as shell code. A read-write redirection, such as `sh 0<>log`, stays
+code, because bash reads it.

@@ -1,6 +1,8 @@
 import type { ShellCommand, ShellRedirection } from './shell.js';
 
-type FileAccess = 'readOnly' | 'writable';
+// A descriptor bash opened for reading, for writing, or for both. Bash reads its commands only
+// from a descriptor it can read, so a write-only one carries no code.
+type FileAccess = 'readOnly' | 'writeOnly' | 'readWrite';
 
 export type StreamTarget =
   | { kind: 'terminal' }
@@ -103,7 +105,7 @@ const applyAmpersand = (
     return;
   }
 
-  const file = fileTarget(target, 'writable');
+  const file = fileTarget(target, 'writeOnly');
 
   if (descriptor === 1 && fileDescriptor === undefined) {
     streams.set(1, file);
@@ -123,7 +125,7 @@ const applyInputRedirection = (streams: Streams, redirection: TargetRedirection)
   if (operator === '<') {
     streams.set(descriptor, fileTarget(target, 'readOnly'));
   } else if (operator === '<>') {
-    streams.set(descriptor, fileTarget(target, 'writable'));
+    streams.set(descriptor, fileTarget(target, 'readWrite'));
   } else if (operator === '<<<') {
     streams.set(descriptor, { kind: 'text', text: target });
   } else {
@@ -158,12 +160,12 @@ const applyRedirection = (
   const { fileDescriptor, operator, target } = redirection;
 
   if (operator === '&>' || operator === '&>>') {
-    const file = fileTarget(target, 'writable');
+    const file = fileTarget(target, 'writeOnly');
 
     streams.set(1, file);
     streams.set(2, file);
   } else if (operator === '>' || operator === '>>' || operator === '>|') {
-    streams.set(fileDescriptor ?? 1, fileTarget(target, 'writable'));
+    streams.set(fileDescriptor ?? 1, fileTarget(target, 'writeOnly'));
   } else if (operator === '>&') {
     applyAmpersand(streams, fileDescriptor, 1, target);
   } else {

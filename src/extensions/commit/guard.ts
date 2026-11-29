@@ -891,8 +891,9 @@ const evalOperandCode = (words: string[]): string[] => {
 };
 
 // A shell reads its code from a file, from inline code, or from standard input. A heredoc on
-// standard input is shell code; a here-string is too. Standard input with no redirection reaches
-// the terminal, so the shell reads no code from it.
+// standard input is shell code; a here-string is too. Standard input this guard leaves at the
+// terminal, closes, or opens for writing only carries no code. A pipeline that feeds standard input
+// is not modeled here, so `cat script.sh | bash` is not read by this guard.
 const inputSources = (
   command: ShellCommand,
   mode: Extract<ShellMode, { kind: 'stdin' }>,
@@ -903,16 +904,19 @@ const inputSources = (
     return { kind: 'sources', files: [], code: [...mode.codes, stdin.text] };
   }
 
-  // An expansion anywhere in the path can name any file, so the guard cannot read its content.
-  if (stdin.kind === 'file') {
+  const writeOnlyFile = stdin.kind === 'file' && stdin.access === 'writeOnly';
+
+  if (stdin.kind === 'file' && !writeOnlyFile) {
+    // An expansion anywhere in the path can name any file, so the guard cannot read its content.
     return expandsAnywhere(stdin.path)
       ? { kind: 'unreadable' }
       : { kind: 'sources', files: [stdin.path], code: mode.codes };
   }
 
-  return stdin.kind === 'unknown'
-    ? { kind: 'unreadable' }
-    : { kind: 'sources', files: [], code: mode.codes };
+  // A kind this guard does not name fails closed, so a new target kind cannot carry code unread.
+  const carriesNoCode = stdin.kind === 'terminal' || stdin.kind === 'closed' || writeOnlyFile;
+
+  return carriesNoCode ? { kind: 'sources', files: [], code: mode.codes } : { kind: 'unreadable' };
 };
 
 // The first operand after a command's options. `--` ends option scanning, so the word after it is
