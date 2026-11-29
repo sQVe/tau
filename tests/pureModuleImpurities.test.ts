@@ -954,6 +954,12 @@ const aliasWriteCases: { expected: string[]; name: string; source: string }[] = 
     source:
       'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nreset();\nexport const read = clock.now;\n',
   },
+  {
+    expected: ['src/pure/decide.ts:9: Date.now'],
+    name: 'reports an effect member read after a conditional awaited call clears the alias',
+    source:
+      'let clock = globalThis.Date;\nasync function reset() {\n  await tick();\n  clock = { now: 1 };\n}\nif (maybe) {\n  await reset();\n}\nexport const read = clock.now;\n',
+  },
 ];
 
 for (const { expected, name, source } of aliasWriteCases) {

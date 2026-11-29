@@ -848,12 +848,10 @@ export const createScopeFacts = (program: Program): ScopeFacts => {
     return effect;
   };
 
-  // A write after a function suspends may run after the calling code, so the check cannot prove it
+  // A write after the frame suspends may run after the calling code, so the check cannot prove it
   // ran before a read in the caller.
   const suspend = (): void => {
-    if (currentFrame().node !== undefined) {
-      currentFrame().suspended = true;
-    }
+    currentFrame().suspended = true;
   };
 
   const recordEffect = (frame: Frame): void => {
