@@ -71,11 +71,13 @@ it('tells the manager to read each item state from its own source', async () => 
   );
 });
 
+it('keeps the workflow rules in the default sets every session loads', () => {
+  expect(defaultInstructionSetNames).toContain('workflow');
+});
+
 it('tells the lead to check its checkout before a batch', async () => {
   const workflow = await readInstructionSet('workflow', bundledInstructionsDirectory);
   const collapsed = workflow.replaceAll(/\s+/gu, ' ');
-
-  expect(defaultInstructionSetNames).toContain('workflow');
 
   expect(collapsed).toContain(
     "Before you start a batch, run `hc ls --json`. A listed terminal whose `cwd` is your checkout or inside it and whose `parent` is set is a worker. Two sessions in one checkout change each other's files. A worker whose parent session died keeps its `parent` address, so it stays listed. When a row lacks `cwd`, `parent`, or an object `status`, run `hc get <t> --json` on that terminal before you decide. Wait for that worker to finish, or ask the user before you stop it. Do not start the batch while a worker runs in your checkout.",
@@ -85,8 +87,6 @@ it('tells the lead to check its checkout before a batch', async () => {
 it('tells the lead to read a dead session diff before taking its commits', async () => {
   const workflow = await readInstructionSet('workflow', bundledInstructionsDirectory);
   const collapsed = workflow.replaceAll(/\s+/gu, ' ');
-
-  expect(defaultInstructionSetNames).toContain('workflow');
 
   expect(collapsed).toContain(
     "Before you take a dead session's commits, list the commits on the branch since its base with `git log --oneline <base>..HEAD`. The stack check or the pull request reports `<base>`. Read the diff of every commit with `git show <commit>`. Take only the changes the ticket asks for. A commit can carry unasked-for lines beside a real fix, such as a queue the ticket never asked for. Never take the commits wholesale.",
