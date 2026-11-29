@@ -480,11 +480,7 @@ const settleLaunch = async (
     throw openKeptClaimError(request.root, completion.failure);
   }
 
-  // A launch failure that races with an abort is still the failure the caller needs, so only a
-  // recognized cancellation replaces it.
-  throw recognizedCancellation(request.hc.signal, failure)
-    ? cancelledOpenError(request.hc.signal)
-    : failure;
+  throw openFailure(request.hc.signal, failure);
 };
 
 const adoptionReadError = (error: unknown): Error =>
@@ -496,8 +492,8 @@ const applyLaunchOutcome = async (
   started: PiLaunchResult,
 ): Promise<void> => {
   // A readback failure leaves a live terminal, and an adopted child keeps running. The caller must
-  // still see the failure, so the outer catch completes the fence and reports it. An abort reports
-  // the caller's cancellation error instead of the readback error.
+  // still see the failure, so the outer catch completes the fence and reports it. A recognized
+  // cancellation reports the caller's cancellation error instead of the readback error.
   if (started.kind !== 'completed' && started.error instanceof StartedTabError) {
     if (recognizedCancellation(request.hc.signal, started.error.cause)) {
       throw cancelledOpenError(request.hc.signal);

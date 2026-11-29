@@ -93,6 +93,7 @@ it('reports a non-Error launch failure that races with an abort', async ({
 
   expect(failure).toBeInstanceOf(Error);
   expect((failure as Error).message).toBe('herdr-app refused the launch');
+  expect(await readLiveLockHolder(architectLockPath(root))).toBeUndefined();
 });
 
 it('reports a launch result failure that races with an abort', async ({
@@ -125,6 +126,43 @@ it('reports a launch result failure that races with an abort', async ({
   ).catch((error: unknown) => error);
 
   expect(failure).toBe(launchError);
+});
+
+it('reports the caller cancellation when the launch result failure is a recognized cancellation', async ({
+  onTestFinished: cleanup,
+}) => {
+  const { root, config } = await setup(cleanup);
+  const { runtime } = openTool(root, { space: undefined }, undefined, { takeover: false });
+  const controller = new AbortController();
+  const reason = 'cancelled during the launch';
+  const abortError = new Error('The launch was aborted');
+
+  abortError.name = 'AbortError';
+
+  await recordSession(root);
+
+  vi.mocked(launchPiSession).mockImplementationOnce(async () => {
+    controller.abort(reason);
+
+    return {
+      kind: 'failed',
+      exitCode: 1,
+      killed: false,
+      timedOut: false,
+      aborted: false,
+      reply: undefined,
+      terminal: undefined,
+      error: abortError,
+    };
+  });
+
+  const failure = await openArchitect(
+    requestFor(root, config.location, { ...runtime, signal: controller.signal }),
+  ).catch((error: unknown) => error);
+
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toBe('The open was cancelled.');
+  expect((failure as Error).cause).toBe(reason);
 });
 
 it('reports the caller cancellation when an abort lands during the launch checkout probe', async ({
