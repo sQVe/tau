@@ -14,7 +14,6 @@ export interface CommandStart {
   // The index of the word the shell runs as the command, or the word count when none follows.
   readonly index: number;
   readonly wrappers: readonly { readonly name: string; readonly index: number }[];
-  // The wrappers that run, which excludes the ones a lookup only names.
   readonly runningWrapperCount: number;
   readonly lookup: boolean;
 }
@@ -435,13 +434,10 @@ export const withEnvSplitStrings = (words: readonly string[]): ExpandedWords => 
 // `setsid -f` always forks and exits, so the command it starts is detached even without a `&`.
 const setsidForkOption = /^-[A-Za-z]*f[A-Za-z]*$/u;
 
-// An `env -S` value that depends on the environment may name `setsid`, so the caller must fail
-// closed, unless a lookup names a command instead of running it.
 export const detachesProcess = (words: readonly string[]): boolean => {
   const expanded = withEnvSplitStrings(words);
   const { lookup, runningWrapperCount, wrappers } = commandStart(expanded.words);
 
-  // A wrapper that runs before the lookup still forks, whatever the lookup names.
   const detaches = wrappers.slice(0, runningWrapperCount).some(({ name, index }) => {
     if (name !== 'setsid') {
       return false;
@@ -458,7 +454,6 @@ export const detachesProcess = (words: readonly string[]): boolean => {
     return true;
   }
 
-  // A lookup names a command instead of running it, so an unreadable value after it runs nothing.
   return expanded.unreadable && !lookup;
 };
 
