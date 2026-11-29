@@ -232,7 +232,6 @@ const rootName = (node: Expression): string | undefined => {
   return value.type === 'MemberExpression' ? rootName(value.object) : undefined;
 };
 
-// A root is a global object only when no local binding shadows its name.
 export const globalRootName = (bindings: BindingScopes, node: Expression): string | undefined => {
   const name = rootName(node);
 

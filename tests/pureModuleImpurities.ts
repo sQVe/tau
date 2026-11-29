@@ -123,7 +123,6 @@ const effectCalls: ReadonlySet<string> = new Set([
   'setTimeout',
 ]);
 
-// The longest prefix that names an effect member, so `process.env.HOME` reports `process.env`.
 const effectMemberName = (member: string): string | undefined => {
   const segments = member.split('.');
 
