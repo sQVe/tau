@@ -1,8 +1,10 @@
 import type { ShellCommand, ShellRedirection } from '../../shell/shell.js';
 
+type FileAccess = 'readOnly' | 'writable';
+
 export type StreamTarget =
   | { kind: 'terminal' }
-  | { kind: 'file'; path: string; access: 'readOnly' | 'writable' }
+  | { kind: 'file'; path: string; access: FileAccess }
   | { kind: 'text'; text: string }
   | { kind: 'closed' }
   | { kind: 'unknown' };
@@ -68,9 +70,10 @@ export const showsStderr = (streams: Streams): boolean => {
   return stderr.kind === 'terminal' || writesVisibleFile;
 };
 
-// A read-only file refuses every write, so it discards the stream whatever path it names.
+// A here-string is backed by a read-only temporary file, so every write to it fails. A read-only
+// file refuses every write, so it discards the stream whatever path it names.
 export const discardsTarget = (target: StreamTarget): boolean => {
-  if (target.kind === 'closed') {
+  if (target.kind === 'closed' || target.kind === 'text') {
     return true;
   }
 
@@ -83,7 +86,7 @@ export const discardsTarget = (target: StreamTarget): boolean => {
 
 export const discardsStderr = (streams: Streams): boolean => discardsTarget(targetOf(streams, 2));
 
-const fileTarget = (path: string, access: 'readOnly' | 'writable'): StreamTarget => ({
+const fileTarget = (path: string, access: FileAccess): StreamTarget => ({
   kind: 'file',
   path,
   access,

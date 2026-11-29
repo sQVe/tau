@@ -122,6 +122,11 @@ it.each<{ name: string; command: string; blocked: boolean }>([
     blocked: false,
   },
   {
+    name: 'a detached command whose stderr is a here-string',
+    command: 'cmd 2<<<x &',
+    blocked: true,
+  },
+  {
     name: 'a detached command whose read-only redirection overwrites a discarded stderr',
     command: 'cmd 2>/dev/null 2<log &',
     blocked: true,

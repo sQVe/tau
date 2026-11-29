@@ -145,8 +145,14 @@ const scriptFacts = (
   return membersFacts(factsOf, scope, undefined, depth);
 };
 
+const descriptorOf = (input: ShellInput): number => Number(input.descriptor ?? 0);
+
 const redirectsOwnStdin = (inputs: readonly ShellInput[]): boolean =>
-  inputs.some((input) => Number(input.descriptor ?? 0) === 0);
+  inputs.some((input) => descriptorOf(input) === 0);
+
+// A duplicate names a slot only through the numeric form; `-` closes the descriptor instead.
+const numericTargetOf = (target: string): number | undefined =>
+  /^\d+$/u.test(target) ? Number(target) : undefined;
 
 const heredocSlotOf = (
   input: ShellInput,
@@ -157,11 +163,13 @@ const heredocSlotOf = (
     return index;
   }
 
-  if (input.kind !== 'duplicate' || !isDescriptor(input.target)) {
+  if (input.kind !== 'duplicate') {
     return undefined;
   }
 
-  return slots.get(Number(input.target));
+  const target = numericTargetOf(input.target);
+
+  return target === undefined ? undefined : slots.get(target);
 };
 
 // A duplicate copies the slot its target names at that point, so a heredoc that reaches descriptor 0
@@ -171,7 +179,7 @@ const stdinHeredocIndex = (inputs: readonly ShellInput[]): number | undefined =>
   let stdin: number | undefined;
 
   for (const [index, input] of inputs.entries()) {
-    const descriptor = Number(input.descriptor ?? 0);
+    const descriptor = descriptorOf(input);
     const slot = heredocSlotOf(input, index, slots);
 
     slots.set(descriptor, slot);

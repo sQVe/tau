@@ -238,3 +238,12 @@ it('blocks a group whose read-opened stderr member hides a failure', () => {
 
   expect(blockedOutputReason(decision)).toBe(blockReason);
 });
+
+it('blocks a group whose here-string stderr member hides a failure', () => {
+  const decision = decideDetachedOutput({
+    toolName: 'bash',
+    command: '{ cmd 2<<<x; cmd > /tmp/x.log 2>&1; } &',
+  });
+
+  expect(blockedOutputReason(decision)).toBe(blockReason);
+});
