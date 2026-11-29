@@ -48,7 +48,11 @@ const normalizeAbsolutePath = (path: string): string => {
 
 export const isDevNull = (path: string): boolean => normalizeAbsolutePath(path) === devNull;
 
-export const isDescriptor = (target: string): boolean => /^\d+$/u.test(target) || target === '-';
+export const numericDescriptorOf = (target: string): number | undefined =>
+  /^\d+$/u.test(target) ? Number(target) : undefined;
+
+export const isDescriptor = (target: string): boolean =>
+  numericDescriptorOf(target) !== undefined || target === '-';
 
 export const targetOf = (streams: Streams, fileDescriptor: number): StreamTarget => {
   const target = streams.get(fileDescriptor);
@@ -97,11 +101,13 @@ const duplicatedTarget = (streams: Streams, target: string): StreamTarget => {
     return { kind: 'closed' };
   }
 
-  if (!/^\d+$/u.test(target)) {
+  const descriptor = numericDescriptorOf(target);
+
+  if (descriptor === undefined) {
     return unknownTarget;
   }
 
-  return targetOf(streams, Number(target));
+  return targetOf(streams, descriptor);
 };
 
 // `>&word` redirects both streams when word is a file, and duplicates one descriptor when word is a

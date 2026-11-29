@@ -17,6 +17,7 @@ import {
   discardsStderr,
   isDescriptor,
   isDevNull,
+  numericDescriptorOf,
   showsStderr,
   streamsOf,
 } from './detachedStreams.js';
@@ -150,10 +151,6 @@ const descriptorOf = (input: ShellInput): number => Number(input.descriptor ?? 0
 const redirectsOwnStdin = (inputs: readonly ShellInput[]): boolean =>
   inputs.some((input) => descriptorOf(input) === 0);
 
-// A duplicate names a slot only through the numeric form; `-` closes the descriptor instead.
-const numericTargetOf = (target: string): number | undefined =>
-  /^\d+$/u.test(target) ? Number(target) : undefined;
-
 const heredocSlotOf = (
   input: ShellInput,
   index: number,
@@ -167,7 +164,7 @@ const heredocSlotOf = (
     return undefined;
   }
 
-  const target = numericTargetOf(input.target);
+  const target = numericDescriptorOf(input.target);
 
   return target === undefined ? undefined : slots.get(target);
 };
