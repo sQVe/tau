@@ -65,6 +65,36 @@ describe('detachesProcess', () => {
       detached: false,
     },
     {
+      name: 'a setsid one-letter fork prefix',
+      words: ['setsid', '--f', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a setsid two-letter fork prefix',
+      words: ['setsid', '--fo', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a setsid three-letter fork prefix',
+      words: ['setsid', '--for', 'cmd'],
+      detached: true,
+    },
+    {
+      name: 'a setsid two-letter fork prefix before a long wait',
+      words: ['setsid', '--fo', '--wait', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid fork prefix longer than fork',
+      words: ['setsid', '--forkx', 'cmd'],
+      detached: false,
+    },
+    {
+      name: 'a setsid fork with a value',
+      words: ['setsid', '--fork=x', 'cmd'],
+      detached: false,
+    },
+    {
       name: 'a setsid long wait after a short fork',
       words: ['setsid', '-f', '--wait', 'cmd'],
       detached: false,
