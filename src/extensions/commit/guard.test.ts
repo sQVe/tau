@@ -11,7 +11,7 @@ import commitExtension from './commit.js';
 import { writeRepositoryFile } from './fixtures/commitTool.js';
 import { commitGuardReason, guardToolCall, namedFileVerdict } from './guard.js';
 import type { NamedFileFacts, NamedFileVerdict } from './guard.js';
-import { maximumBraceDepth, shellMode } from './shellMode.js';
+import { maximumBraceDepth } from './shellMode.js';
 
 // Commit-extension cases start up to 34 Git processes; the guard cases start none.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -619,14 +619,6 @@ describe('guardToolCall', () => {
 
     const levels = maximumBraceDepth + 1;
     const word = `${'{'.repeat(levels)}-c${',b}'.repeat(levels - 1)},$CMD}`;
-    const rest = Array.from({ length: maximumBraceDepth - 1 }, () => 'b');
-
-    expect(shellMode([word])).toEqual({
-      kind: 'file',
-      names: [word, ...rest, '$CMD'],
-      codes: ['b', '$CMD'],
-      stdinMayBeCode: true,
-    });
 
     expectOutcome(makeBashEvent(`sh ${word}`), directory);
   });

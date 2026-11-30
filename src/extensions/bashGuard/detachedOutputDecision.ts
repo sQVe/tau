@@ -497,7 +497,7 @@ export const unreadableReason =
   'This bash command has an `env -S` value that depends on the environment, so the guard cannot tell whether it hides a failure. Write the value out in full, or write its output to a log file such as `> /tmp/<name>.log 2>&1` and read it before reporting the effect.';
 
 export const unreadableOptionReason =
-  'This bash command passes a shell an option word whose letters the guard cannot read, because the shells disagree on them or an expansion can produce them. Write each shell option in full as a literal word, or set it inside the script, such as `shopt -s extglob` in the `-c` text.';
+  'This bash command passes a shell an option word whose letters the guard cannot read, because the shells disagree on them or an expansion can produce them. Write each shell option in full as a literal word, or set it inside the script, such as `shopt -s extglob` in the `-c` text; a log file does not clear this block.';
 
 export const unreadableStdinReason =
   'This bash command runs a shell whose script comes from a standard input the guard cannot read, so a hidden failure cannot be ruled out. Pass the script with `-c` instead; a log file does not clear this block.';

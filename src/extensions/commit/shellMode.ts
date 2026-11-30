@@ -104,7 +104,8 @@ const braceAlternatives = (word: string): string[] | undefined => {
     }
   }
 
-  // A brace with no top-level comma is literal text in bash, sh, and zsh.
+  // A brace with no top-level comma at its own level is not split by this brace; an inner brace or
+  // a range still expands. The sequence form, such as `{1..3}`, is not modelled here.
   if (!sawComma) {
     return undefined;
   }

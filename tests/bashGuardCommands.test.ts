@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 
-import { scriptFileReason } from '../src/extensions/bashGuard/detachedOutputDecision.js';
+import {
+  scriptFileReason,
+  unreadableOptionReason,
+} from '../src/extensions/bashGuard/detachedOutputDecision.js';
 import { blockedOutputReason } from './bashGuardCommands.js';
 
 it('accepts only a reason the guard itself produces', () => {
@@ -11,4 +14,10 @@ it('accepts only a reason the guard itself produces', () => {
 
 it('accepts the script file reason of the guard', () => {
   expect(blockedOutputReason({ block: true, reason: scriptFileReason })).toBe(scriptFileReason);
+});
+
+it('accepts the unreadable option reason of the guard', () => {
+  expect(blockedOutputReason({ block: true, reason: unreadableOptionReason })).toBe(
+    unreadableOptionReason,
+  );
 });

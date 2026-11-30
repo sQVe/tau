@@ -24,13 +24,13 @@ it('reports an unreadable option word inside a detached script', () => {
 });
 
 it('keeps the first unreadable option reason when an env split value follows', () => {
-  const command = `bash -\${X} f.sh &; env -S "\${SHELL} -c 'cmd 2>/dev/null'" &`;
+  const command = `bash -\${X} f.sh & env -S "\${SHELL} -c 'cmd 2>/dev/null'" &`;
 
   expect(reasonOf(command)).toBe(unreadableOptionReason);
 });
 
 it('keeps the first env split reason when an unreadable option word follows', () => {
-  const command = `env -S "\${SHELL} -c 'cmd 2>/dev/null'" &; bash -\${X} f.sh &`;
+  const command = `env -S "\${SHELL} -c 'cmd 2>/dev/null'" & bash -\${X} f.sh &`;
 
   expect(reasonOf(command)).toBe(unreadableReason);
 });
@@ -40,8 +40,9 @@ it('keeps the env -S reason for an unreadable split value', () => {
 });
 
 it('keeps the unreadable option word block when stderr goes to a log file', () => {
-  const reason = reasonOf(`bash -\${X} f.sh > /tmp/x.log 2>&1 &`);
+  const command = `bash -\${X} f.sh > /tmp/x.log 2>&1 &`;
+  const decision = decideDetachedOutput({ toolName: 'bash', command });
 
-  expect(reason).toBe(unreadableOptionReason);
-  expect(reason).not.toContain('log file');
+  expect(decision).toEqual({ block: true, reason: unreadableOptionReason });
+  expect(decision?.reason).toContain('a log file does not clear this block');
 });

@@ -1,10 +1,8 @@
 import { expect, it } from 'vitest';
 
+import { commaChain } from './fixtures/commaChain.js';
 import { maximumBraceDepth, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';
-
-const nestedBraceWord = (levels: number, first: string, second: string): string =>
-  `${'{'.repeat(levels)}${first}${`,${second}}`.repeat(levels)}`;
 
 const table: { name: string; words: string[]; expected: ShellMode }[] = [
   {
@@ -129,21 +127,21 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
   },
   {
     name: 'unwraps a brace alternative at the depth cap',
-    words: [nestedBraceWord(maximumBraceDepth, '-c', 'git commit')],
+    words: [commaChain(maximumBraceDepth, '-c', 'git commit')],
     expected: {
       kind: 'file',
-      names: [nestedBraceWord(maximumBraceDepth, '-c', 'git commit')],
+      names: [commaChain(maximumBraceDepth, '-c', 'git commit')],
       codes: ['git commit'],
       stdinMayBeCode: true,
     },
   },
   {
     name: 'fails closed when a brace alternative exceeds the depth cap',
-    words: [nestedBraceWord(maximumBraceDepth + 1, '-c', 'git commit')],
+    words: [commaChain(maximumBraceDepth + 1, '-c', 'git commit')],
     expected: {
       kind: 'file',
       names: [
-        nestedBraceWord(maximumBraceDepth + 1, '-c', 'git commit'),
+        commaChain(maximumBraceDepth + 1, '-c', 'git commit'),
         ...Array.from({ length: maximumBraceDepth }, () => 'git commit'),
       ],
       codes: ['git commit'],
