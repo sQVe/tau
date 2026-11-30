@@ -1,41 +1,43 @@
-interface Fence {
-  character: string;
-  length: number;
+import { Lexer } from 'marked';
+import type { Token } from 'marked';
+
+interface LiteralBlock {
+  type: 'code' | 'html';
+  text: string;
+  line: number;
 }
 
-const openingFence = (line: string): Fence | undefined => {
-  const marker = /^\s*(`{3,}|~{3,})/u.exec(line)?.[1];
+const newlineCount = (text: string) => text.split('\n').length - 1;
 
-  return marker === undefined ? undefined : { character: marker.charAt(0), length: marker.length };
-};
+const collectLiteralBlocks = (tokens: readonly Token[], startLine: number): LiteralBlock[] => {
+  const blocks: LiteralBlock[] = [];
+  let line = startLine;
 
-const closesFence = (line: string, fence: Fence) => {
-  const marker = /^\s*(`{3,}|~{3,})\s*$/u.exec(line)?.[1];
-
-  return marker?.[0] === fence.character && marker.length >= fence.length;
-};
-
-const withoutListMarkers = (description: string) => {
-  let fence: Fence | undefined;
-
-  const lines = description.split('\n').map((line) => {
-    if (fence !== undefined) {
-      fence = closesFence(line, fence) ? undefined : fence;
-
-      return line;
+  for (const token of tokens) {
+    if (token.type === 'code' || token.type === 'html') {
+      if (typeof token.text === 'string') {
+        blocks.push({ type: token.type, text: token.text, line });
+      }
+    } else if (token.type === 'list' && Array.isArray(token.items)) {
+      blocks.push(...collectLiteralBlocks(token.items, line));
+    } else if ('tokens' in token && Array.isArray(token.tokens)) {
+      blocks.push(...collectLiteralBlocks(token.tokens, line));
     }
 
-    fence = openingFence(line);
+    line += newlineCount(token.raw);
+  }
 
-    if (fence !== undefined) {
-      return line;
-    }
-
-    return line.replace(/^(\s*)[*-] /u, '$1- ');
-  });
-
-  return lines.join('\n');
+  return blocks;
 };
+
+const literalBlocks = (description: string): LiteralBlock[] =>
+  collectLiteralBlocks(Lexer.lex(description), 1);
+
+const withoutListMarkers = (description: string) =>
+  description
+    .split('\n')
+    .map((line) => line.replace(/^(\s*)[*-] /u, '$1- '))
+    .join('\n');
 
 // Linear drops the newlines that end a description, so compare both sides as Linear stores them.
 const withoutTrailingNewlines = (description: string) => {
@@ -52,8 +54,50 @@ const withoutTrailingNewlines = (description: string) => {
 const toLineFeeds = (description: string) =>
   description.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-const comparable = (description: string) =>
-  withoutListMarkers(withoutTrailingNewlines(toLineFeeds(description)));
+const normalized = (description: string) => withoutTrailingNewlines(toLineFeeds(description));
 
-export const sameDescription = (saved: string, body: string | undefined): boolean =>
-  body !== undefined && comparable(saved) === comparable(body);
+const equalLiteralBlocks = (left: readonly LiteralBlock[], right: readonly LiteralBlock[]) => {
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((block, index) => {
+    const other = right[index];
+
+    if (other === undefined) {
+      return false;
+    }
+
+    const sameLocation = block.type === other.type && block.line === other.line;
+
+    return sameLocation && block.text === other.text;
+  });
+};
+
+const sameLiteralBlocks = (saved: string, body: string): boolean => {
+  try {
+    return equalLiteralBlocks(literalBlocks(saved), literalBlocks(body));
+  } catch {
+    // marked can throw on deeply nested input, and the comparison fails toward reporting a write.
+    return false;
+  }
+};
+
+export const sameDescription = (saved: string, body: string | undefined): boolean => {
+  if (body === undefined) {
+    return false;
+  }
+
+  const savedNormalized = normalized(saved);
+  const bodyNormalized = normalized(body);
+
+  if (savedNormalized === bodyNormalized) {
+    return true;
+  }
+
+  if (withoutListMarkers(savedNormalized) !== withoutListMarkers(bodyNormalized)) {
+    return false;
+  }
+
+  return sameLiteralBlocks(savedNormalized, bodyNormalized);
+};
