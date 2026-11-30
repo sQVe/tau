@@ -81,6 +81,18 @@ it.each<{
     expected: true,
   },
   {
+    name: 'matches a body that ends with a CRLF newline',
+    saved: 'one',
+    body: 'one\r\n',
+    expected: true,
+  },
+  {
+    name: 'counts trailing spaces before the final newline as a change',
+    saved: 'one',
+    body: 'one  \n',
+    expected: false,
+  },
+  {
     name: 'counts a changed line before the final newline as a change',
     saved: 'one',
     body: 'two\n',

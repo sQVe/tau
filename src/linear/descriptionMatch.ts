@@ -37,8 +37,18 @@ const withoutListMarkers = (description: string) => {
   return lines.join('\n');
 };
 
+const isNewline = (character: string) => character === '\n' || character === '\r';
+
 // Linear drops the newlines that end a description, so compare both sides as Linear stores them.
-const withoutTrailingNewlines = (description: string) => description.replace(/\n+$/u, '');
+const withoutTrailingNewlines = (description: string) => {
+  let end = description.length;
+
+  while (isNewline(description.charAt(end - 1))) {
+    end -= 1;
+  }
+
+  return description.slice(0, end);
+};
 
 const comparable = (description: string) =>
   withoutListMarkers(withoutTrailingNewlines(description));

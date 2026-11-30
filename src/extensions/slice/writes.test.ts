@@ -149,6 +149,13 @@ describe('planWrites', () => {
       problems: [],
     },
     {
+      case: 'slice body that ends with a CRLF newline',
+      draft: { ...draft(['ME-2']), sliceBodies: ['Body 1\r\n'] },
+      container: container([child(1)]),
+      writes: [],
+      problems: [],
+    },
+    {
       case: 'container body that ends with a newline',
       draft: { ...draft([]), containerBody: 'Design\n' },
       container: container([]),
