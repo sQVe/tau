@@ -1,5 +1,15 @@
 # tau
 
+## 1.6.20
+
+### Patch Changes
+
+- [#932](https://github.com/sQVe/tau/pull/932)
+  [`4ad8468`](https://github.com/sQVe/tau/commit/4ad84683a293ab7be226349817528b30d8d990a7) Thanks
+  [@sQVe](https://github.com/sQVe)! - The `slice` `read` path, and the `ticket` and `start_slice`
+  tools, now report a body update when a draft file and the Linear description differ only inside an
+  indented code block.
+
 ## 1.6.19
 
 ### Patch Changes
