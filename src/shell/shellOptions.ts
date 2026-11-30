@@ -1,3 +1,5 @@
+import { expandsAnywhere } from './shellExpansion.js';
+
 export type ShellStdinMode = 'on' | 'stdinOrFile' | 'absent';
 
 export type ShellOptionWord =
@@ -126,6 +128,12 @@ export const classifyShellOption = (word: string): ShellOptionWord => {
 
   if (marker === undefined) {
     return { kind: 'plain' };
+  }
+
+  // The expansion may yield `-O`, `-o`, or a cluster that holds them, and the shells disagree on
+  // those letters.
+  if (expandsAnywhere(word)) {
+    return { kind: 'unreadable' };
   }
 
   const cluster = clusterOf(word);

@@ -1,5 +1,11 @@
+import {
+  expandsAnywhere,
+  hasExpansionStart,
+  isBraceExpansion,
+  isStructuralBrace,
+  matchingBrace,
+} from '../../shell/shellExpansion.js';
 import { commandNameOf } from '../../wrapperAnalysis/wrapperAnalysis.js';
-import { matchingBrace } from './braceMatching.js';
 import { optionValue } from './optionValue.js';
 
 // Shell code is text that a shell, `eval`, or `env -S` is known to run. In shell code, assume a
@@ -22,49 +28,6 @@ const gitOptionValueNames = new Set([
   '--super-prefix',
   '--attr-source',
 ]);
-
-// A brace expansion starts with a `{` that is not part of a parameter expansion, which begins with
-// `${`. A lone brace is a structural token, not a value.
-const isBraceExpansion = (word: string): boolean => /(?<!\$)\{/u.test(word) && word.includes('}');
-
-const isStructuralBrace = (word: string): boolean => word === '}' || word === '{';
-
-const nameCharacters = /[A-Za-z_0-9]/u;
-
-const expansionPunctuation = new Set(['{', '(', '$']);
-
-const specialParameters = new Set(['@', '*', '!', '-', '?', '#']);
-
-const startsExpansion = (text: string, index: number): boolean => {
-  const next = text[index + 1] ?? '';
-
-  return expansionPunctuation.has(next) || nameCharacters.test(next) || specialParameters.has(next);
-};
-
-// A word that starts with a real expansion. A lone `$` and an unclosed backtick are literal.
-export const startsWithExpansion = (text: string): boolean => {
-  if (text.startsWith('`')) {
-    return text.includes('`', 1);
-  }
-
-  return text.startsWith('$') && startsExpansion(text, 0);
-};
-
-// A `$` that starts an expansion, or a closed backtick, anywhere in the text. A lone `$` and an
-// unclosed backtick are literal.
-const hasExpansionStart = (text: string): boolean => {
-  for (let index = 0; index < text.length; index += 1) {
-    if (text[index] === '$' && startsExpansion(text, index)) {
-      return true;
-    }
-
-    if (text[index] === '`' && text.includes('`', index + 1)) {
-      return true;
-    }
-  }
-
-  return false;
-};
 
 // The expansion in `${VENV:-/opt/venv}/bin/python` supplies a directory, so the command name stays
 // literal. An expansion that reaches past the last separator can supply the command name itself.
@@ -103,11 +66,6 @@ export const isUnresolvedWord = (word: string): boolean => {
 };
 
 export const commandName = (word: string): string => commandNameOf(word).toLowerCase();
-
-// An unquoted expansion anywhere in a word can split into more words. A variable in a directory
-// segment of a command word cannot, because the shell resolves it as a path.
-export const expandsAnywhere = (word: string): boolean =>
-  hasExpansionStart(word) || isBraceExpansion(word);
 
 const unresolvedGitWord = (words: readonly string[]): boolean => {
   for (let index = 0; index < words.length; index += 1) {

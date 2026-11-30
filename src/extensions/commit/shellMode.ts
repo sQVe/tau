@@ -1,7 +1,7 @@
+import { matchingBrace, startsWithExpansion } from '../../shell/shellExpansion.js';
 import { classifyShellOption, takesShellOptionValue } from '../../shell/shellOptions.js';
 import type { ShellOptionWord, ShellStdinMode } from '../../shell/shellOptions.js';
-import { matchingBrace } from './braceMatching.js';
-import { isUnresolvedWord, startsWithExpansion } from './unresolvedWords.js';
+import { isUnresolvedWord } from './unresolvedWords.js';
 
 interface InlineMode {
   kind: 'inline';
@@ -50,12 +50,11 @@ type UnresolvedOptionResult = { readonly kind: 'ok' } | { readonly kind: 'unread
 
 interface ModeState {
   stdin: ShellStdinMode;
-  optionMayBeCode: boolean;
 }
 
-interface UnwrappedAlternative {
+interface FlattenedAlternatives {
   readonly truncated: boolean;
-  readonly word: string;
+  readonly words: string[];
 }
 
 interface Codes {
@@ -81,6 +80,7 @@ const braceAlternatives = (word: string): string[] | undefined => {
   const alternatives: string[] = [];
   let depth = 0;
   let start = 1;
+  let sawComma = false;
 
   for (let index = 1; index < close; index += 1) {
     const character = word[index];
@@ -100,7 +100,13 @@ const braceAlternatives = (word: string): string[] | undefined => {
     if (character === ',' && depth === 0) {
       alternatives.push(word.slice(start, index));
       start = index + 1;
+      sawComma = true;
     }
+  }
+
+  // A brace with no top-level comma is literal text in bash, sh, and zsh.
+  if (!sawComma) {
+    return undefined;
   }
 
   alternatives.push(word.slice(start, close));
@@ -108,24 +114,36 @@ const braceAlternatives = (word: string): string[] | undefined => {
   return alternatives;
 };
 
-const braceFirstAlternative = (word: string): string | undefined => braceAlternatives(word)?.[0];
-
 export const maximumBraceDepth = 100;
 
-const unwrapFirstAlternative = (word: string): UnwrappedAlternative => {
-  let current = word;
+// Flatten the first alternative while it is a brace that spans the whole item and has a top-level
+// comma. The loop is iterative so a deeply nested word cannot overflow the stack.
+const flattenedAlternatives = (word: string): FlattenedAlternatives => {
+  let words = [word];
 
   for (let depth = 0; depth < maximumBraceDepth; depth += 1) {
-    const inner = braceFirstAlternative(current);
+    const first = words[0] ?? '';
+    const alternatives = braceAlternatives(first);
 
-    if (inner === undefined) {
-      return { truncated: false, word: current };
+    if (alternatives === undefined) {
+      return { truncated: false, words };
     }
 
-    current = inner;
+    const close = matchingBrace(first, 0) ?? first.length - 1;
+    const suffix = first.slice(close + 1);
+
+    if (suffix !== '') {
+      const suffixed = alternatives.map((alternative) => alternative + suffix);
+
+      return { truncated: true, words: [...suffixed, ...words.slice(1)] };
+    }
+
+    words = [...alternatives, ...words.slice(1)];
   }
 
-  return { truncated: braceFirstAlternative(current) !== undefined, word: current };
+  const first = words[0] ?? '';
+
+  return { truncated: braceAlternatives(first) !== undefined, words };
 };
 
 const nameCharacters = /[A-Za-z_0-9]/u;
@@ -237,18 +255,19 @@ const canExpandToNoWord = (word: string): boolean => {
   return sawExpansion;
 };
 
-const braceStartsWithModeOption = (alternative: string | undefined): boolean => {
-  if (alternative === undefined) {
-    return false;
-  }
+// A brace still unflattened at the depth cap has an unknown first alternative, so it may be an
+// option.
+const isUnflattenedBrace = (word: string): boolean =>
+  braceAlternatives(word) !== undefined && matchingBrace(word, 0) === word.length - 1;
 
-  const unwrapped = unwrapFirstAlternative(alternative);
+const braceStartsWithModeOption = (word: string): boolean => {
+  const first = flattenedAlternatives(word).words[0] ?? '';
 
-  return unwrapped.truncated || isOptionWord(unwrapped.word) || startsWithExpansion(unwrapped.word);
+  return isOptionWord(first) || startsWithExpansion(first) || isUnflattenedBrace(first);
 };
 
 const hasExpansionPrefix = (word: string): boolean =>
-  startsWithExpansion(word) || braceStartsWithModeOption(braceFirstAlternative(word));
+  startsWithExpansion(word) || braceStartsWithModeOption(word);
 
 // Only a word whose text could expand to an option can be a mode option. Any other unresolved
 // word is a file operand, so the words after it and the standard input are data.
@@ -304,6 +323,12 @@ const codeOperand = (words: string[], start: number): CodeOperand => {
   while (index < words.length) {
     const word = words[index] ?? '';
 
+    // Bash, sh, and zsh treat `--` and a lone `-` as the end of the options, so the next word is the
+    // code even when it looks like an option.
+    if (word === '--' || word === '-') {
+      return { kind: 'code', code: words[index + 1] };
+    }
+
     if (classifyShellOption(word).kind === 'unreadable') {
       return { kind: 'unreadable' };
     }
@@ -314,7 +339,7 @@ const codeOperand = (words: string[], start: number): CodeOperand => {
       continue;
     }
 
-    if (word === '--' || isOptionWord(word)) {
+    if (isOptionWord(word)) {
       index += 1;
 
       continue;
@@ -400,8 +425,7 @@ const unresolvedModeStep = (words: string[], index: number, names: string[]): Un
   return { kind: 'words', file, codes: operand.code === undefined ? [] : [operand.code] };
 };
 
-const stdinMayBeCode = (state: ModeState): boolean =>
-  state.optionMayBeCode || state.stdin === 'stdinOrFile';
+const stdinMayBeCode = (state: ModeState): boolean => state.stdin === 'stdinOrFile';
 
 // `--` ends option scanning only while it is active. A candidate recorded before it stays a
 // candidate and `--` is data for that candidate. Otherwise the next word is a file operand, and
@@ -461,16 +485,15 @@ const candidatesWithMode = (names: string[], mode: ShellMode, state: ModeState):
 // alternative with `c` makes the rest the code. A first alternative that starts with an expansion
 // may become either code or an option, so the rest are both code and file candidates. A plain
 // option makes them file operands; a value-taking option consumes its value first.
-const braceFollowWords = (alternatives: string[]): { codes: string[]; names: string[] } => {
-  const rawFirst = alternatives[0] ?? '';
-  const unwrapped = unwrapFirstAlternative(rawFirst);
-  const rest = alternatives.slice(1);
+const braceFollowWords = (
+  flattened: FlattenedAlternatives,
+): { codes: string[]; names: string[] } => {
+  const [first = '', ...rest] = flattened.words;
 
-  if (unwrapped.truncated) {
+  if (flattened.truncated) {
     return { codes: rest, names: rest };
   }
 
-  const first = unwrapped.word;
   const firstOption = classifyShellOption(first);
 
   if (firstOption.kind === 'unreadable') {
@@ -489,10 +512,7 @@ const braceFollowWords = (alternatives: string[]): { codes: string[]; names: str
     return { codes: [], names: rest };
   }
 
-  const inner = rawFirst.startsWith('{') ? braceAlternatives(rawFirst) : undefined;
-  const valueInsideFirst = (inner?.length ?? 0) > 1;
-
-  return { codes: [], names: valueInsideFirst ? rest : alternatives.slice(2) };
+  return { codes: [], names: rest.slice(1) };
 };
 
 // A mode option may also be a brace expansion that yields several words. Record its file
@@ -514,10 +534,8 @@ const unresolvedOptionStep = (
     names.push(step.file);
   }
 
-  const alternatives = braceAlternatives(word);
-
-  if (alternatives !== undefined) {
-    const follow = braceFollowWords(alternatives);
+  if (braceAlternatives(word) !== undefined) {
+    const follow = braceFollowWords(flattenedAlternatives(word));
 
     addCodes(codes, follow.codes);
     names.push(...follow.names);
@@ -530,6 +548,20 @@ const unresolvedOptionStep = (
 
 const fileOperandMode = (names: string[], codes: Codes, state: ModeState): ShellMode =>
   fileMode(names, codes.values, namesMayBeCode(names) || stdinMayBeCode(state));
+
+// A brace word read as a file operand names its first flattened alternative too. A word with a
+// prefix or suffix keeps its raw form, because its words carry that text.
+const addFirstAlternativeCandidate = (names: string[], word: string): void => {
+  const flattened = flattenedAlternatives(word);
+  const first = flattened.words[0] ?? '';
+  const spansWholeWord = word.startsWith('{') && matchingBrace(word, 0) === word.length - 1;
+
+  if (flattened.truncated || !spansWholeWord || first === word) {
+    return;
+  }
+
+  names.push(first);
+};
 
 // An unresolved mode word either names a file operand itself or keeps the scan going as a
 // possible option.
@@ -548,11 +580,10 @@ const unresolvedMode = (
     }
 
     names.push(word);
+    addFirstAlternativeCandidate(names, word);
 
     return fileOperandMode(names, codes, state);
   }
-
-  state.optionMayBeCode ||= isOptionWord(word);
 
   if (unresolvedOptionStep(words, index, codes, names).kind === 'unreadable') {
     return { kind: 'unreadable' };
@@ -564,7 +595,7 @@ const unresolvedMode = (
 export const shellMode = (words: string[]): ShellMode => {
   const codes = emptyCodes();
   const names: string[] = [];
-  const state: ModeState = { stdin: 'absent', optionMayBeCode: false };
+  const state: ModeState = { stdin: 'absent' };
 
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? '';
@@ -577,7 +608,9 @@ export const shellMode = (words: string[]): ShellMode => {
       return modeAtDoubleDash(words, index, codes, names, state);
     }
 
-    if (isUnresolvedWord(word)) {
+    // An option word is classified even when it holds an expansion, so an unreadable option word
+    // never reaches the unresolved branch. That branch sees only non-option words.
+    if (isUnresolvedWord(word) && !isOptionWord(word)) {
       const mode = unresolvedMode(words, index, codes, names, state);
 
       if (mode !== undefined) {

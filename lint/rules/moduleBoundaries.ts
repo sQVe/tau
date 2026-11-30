@@ -160,7 +160,12 @@ export const moduleList: readonly ModuleDeclaration[] = [
   {
     name: 'shell',
     entry: 'shell/shell',
-    publicFiles: ['shell/shellOptions', 'shell/shellScript', 'shell/shellStreams'],
+    publicFiles: [
+      'shell/shellExpansion',
+      'shell/shellOptions',
+      'shell/shellScript',
+      'shell/shellStreams',
+    ],
   },
   { name: 'skillTools', entry: 'skillTools', publicFiles: [] },
   { name: 'tabName', entry: 'tabName', publicFiles: [] },

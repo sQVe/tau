@@ -36,6 +36,7 @@ type Uninspectable =
   | 'unparseable'
   | 'depth'
   | 'unreadable'
+  | 'unreadableOption'
   | 'unreadableStdin'
   | 'unreadableFile';
 
@@ -52,6 +53,7 @@ type CompoundFactsOf = (scope: CompoundScope, index: number, depth: number) => C
 type HiddenFailure =
   | 'hidden'
   | 'unreadable'
+  | 'unreadableOption'
   | 'unreadableStdin'
   | 'unreadableFile'
   | 'unparseable'
@@ -61,6 +63,7 @@ type CommandScript =
   | { readonly kind: 'none' }
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'unreadable' }
+  | { readonly kind: 'unreadableOption' }
   | { readonly kind: 'unreadableStdin' }
   | { readonly kind: 'file' };
 
@@ -77,6 +80,7 @@ const noFacts = factsFor('none');
 const unparseableFacts = factsFor('unparseable');
 const depthFacts = factsFor('depth');
 const unreadableFacts = factsFor('unreadable');
+const unreadableOptionFacts = factsFor('unreadableOption');
 const unreadableStdinFacts = factsFor('unreadableStdin');
 const unreadableFileFacts = factsFor('unreadableFile');
 
@@ -197,7 +201,9 @@ const commandScriptOf = (
   const shellScript = shellScriptOf(command.arguments);
 
   if (shellScript.kind === 'unreadable') {
-    return { kind: 'unreadable' };
+    return shellScript.cause === 'optionWord'
+      ? { kind: 'unreadableOption' }
+      : { kind: 'unreadable' };
   }
 
   if (shellScript.kind === 'file') {
@@ -216,6 +222,10 @@ const uninspectableFailure = (kind: Uninspectable): HiddenFailure | undefined =>
 
   if (kind === 'unreadable') {
     return 'unreadable';
+  }
+
+  if (kind === 'unreadableOption') {
+    return 'unreadableOption';
   }
 
   if (kind === 'unreadableStdin') {
@@ -254,6 +264,10 @@ const compoundFacts = (scope: CompoundScope, index: number, depth: number): Comp
 
   if (script.kind === 'unreadable') {
     return unreadableFacts;
+  }
+
+  if (script.kind === 'unreadableOption') {
+    return unreadableOptionFacts;
   }
 
   if (script.kind === 'unreadableStdin') {
@@ -298,6 +312,10 @@ const insideBackgroundedGroup = (commands: readonly ShellCommand[], index: numbe
 const unreadableScriptFailure = (script: CommandScript): HiddenFailure | undefined => {
   if (script.kind === 'unreadable') {
     return 'unreadable';
+  }
+
+  if (script.kind === 'unreadableOption') {
+    return 'unreadableOption';
   }
 
   if (script.kind === 'unreadableStdin') {
@@ -478,11 +496,19 @@ export const unparseableReason =
 export const unreadableReason =
   'This bash command has an `env -S` value that depends on the environment, so the guard cannot tell whether it hides a failure. Write the value out in full, or write its output to a log file such as `> /tmp/<name>.log 2>&1` and read it before reporting the effect.';
 
+export const unreadableOptionReason =
+  'This bash command passes a shell an option word whose letters the guard cannot read, because the shells disagree on them or an expansion can produce them. Write each shell option in full as a literal word, or set it inside the script, such as `shopt -s extglob` in the `-c` text.';
+
 export const unreadableStdinReason =
   'This bash command runs a shell whose script comes from a standard input the guard cannot read, so a hidden failure cannot be ruled out. Pass the script with `-c` instead; a log file does not clear this block.';
 
 export const scriptFileReason =
   'This bash command runs a shell script file that the guard cannot inspect, so a hidden failure cannot be ruled out. Read the script and run its commands in this bash command instead; a log file does not clear this block.';
+
+// Either unreadable failure names why the guard cannot read the script, so a later ordinary failure
+// does not replace it.
+const keepsUnreadable = (failure: Exclude<HiddenFailure, 'hidden'> | undefined): boolean =>
+  failure === 'unreadable' || failure === 'unreadableOption';
 
 export const decideDetachedOutput = (facts: DetachedOutputFacts): DetachedOutputDecision => {
   if (facts.toolName !== 'bash' || typeof facts.command !== 'string') {
@@ -511,7 +537,7 @@ export const decideDetachedOutput = (facts: DetachedOutputFacts): DetachedOutput
       return { block: true, reason: blockReason };
     }
 
-    if (failure !== undefined && failClosed !== 'unreadable') {
+    if (failure !== undefined && !keepsUnreadable(failClosed)) {
       failClosed = failure;
     }
   }
@@ -522,6 +548,7 @@ export const decideDetachedOutput = (facts: DetachedOutputFacts): DetachedOutput
 
   const reasons: Readonly<Record<Exclude<HiddenFailure, 'hidden'>, string>> = {
     unreadable: unreadableReason,
+    unreadableOption: unreadableOptionReason,
     unreadableStdin: unreadableStdinReason,
     unreadableFile: scriptFileReason,
     unparseable: unparseableReason,
