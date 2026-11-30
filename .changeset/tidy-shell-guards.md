@@ -29,6 +29,10 @@ Verdicts that tighten, with their bash and zsh probes:
   `<{-o}><extglob>` for `printf '<%s>' {{-o},extglob}`, so `{-o}` is a possible file.
 - The commit guard blocks `sh {commit.sh,x}` when `commit.sh` commits. bash and zsh both print
   `<commit.sh><x>` for `printf '<%s>' {commit.sh,x}`, so `commit.sh` is a possible file.
+- The commit guard blocks `sh '{commit.sh,x}'` when `commit.sh` commits, although the quotes keep
+  the word literal. bash and zsh both print `FROM_{commit.sh,x}` for a file named `{commit.sh,x}`,
+  and `FROM_commit.sh` for the unquoted word. The parser drops the quotes before the guard reads the
+  word, so the guard cannot tell the two apart.
 - The bash guard gives an unreadable option word its own reason, separate from the `env -S` text.
   bash prints `FROM_extglob` for `bash -${X} extglob commit.sh` with `X` unset, and zsh prints
   `FROM_extglob` for `zsh -O extglob commit.sh`.

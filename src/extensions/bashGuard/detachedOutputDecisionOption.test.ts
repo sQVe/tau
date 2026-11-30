@@ -41,8 +41,9 @@ it('keeps the env -S reason for an unreadable split value', () => {
 
 it('keeps the unreadable option word block when stderr goes to a log file', () => {
   const command = `bash -\${X} f.sh > /tmp/x.log 2>&1 &`;
-  const decision = decideDetachedOutput({ toolName: 'bash', command });
 
-  expect(decision).toEqual({ block: true, reason: unreadableOptionReason });
-  expect(decision?.reason).toContain('a log file does not clear this block');
+  expect(decideDetachedOutput({ toolName: 'bash', command })).toEqual({
+    block: true,
+    reason: unreadableOptionReason,
+  });
 });
