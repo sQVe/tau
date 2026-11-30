@@ -236,6 +236,15 @@ describe('planWrites', () => {
       problems: [],
     },
     {
+      case: 'indented code block marker change',
+      draft: { ...draft(['ME-2']), sliceBodies: ['Steps:\n\n    * code'] },
+      container: container([child(1, { description: 'Steps:\n\n    - code' })]),
+      writes: [
+        { kind: 'updateSlice', number: 1, identifier: 'ME-2', title: false, description: true },
+      ],
+      problems: [],
+    },
+    {
       case: 'container body that differs only in list markers',
       draft: { ...draft([]), containerBody: '- one\n- two' },
       container: container([], { description: '* one\n* two' }),
