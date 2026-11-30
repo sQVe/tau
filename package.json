@@ -52,7 +52,7 @@
     "cc-safety-net": "2.8.3",
     "entities": "9.0.0",
     "github-slugger": "2.0.0",
-    "marked": "18.2.1",
+    "marked": "18.3.0",
     "minimatch": "11.0.9",
     "pi-web-access": "0.48.0",
     "smol-toml": "1.9.1"
