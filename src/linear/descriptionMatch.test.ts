@@ -87,6 +87,18 @@ it.each<{
     expected: true,
   },
   {
+    name: 'matches a body whose lines end with CRLF',
+    saved: 'one\ntwo',
+    body: 'one\r\ntwo\r\n',
+    expected: true,
+  },
+  {
+    name: 'matches a body whose lines end with a lone CR',
+    saved: 'one\ntwo',
+    body: 'one\rtwo\r',
+    expected: true,
+  },
+  {
     name: 'counts trailing spaces before the final newline as a change',
     saved: 'one',
     body: 'one  \n',
