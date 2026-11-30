@@ -126,6 +126,10 @@ it.each<[string, boolean]>([
   ['/dev/null/', false],
   ['dev/null', false],
   ['/tmp/null', false],
+  ['/./dev/null', true],
+  ['/../dev/null', true],
+  ['/dev/null/.', false],
+  ['/dev/null/x/..', false],
 ])('treats %s as the null device: %s', (path, isNull) => {
   expect(isDevNull(path)).toBe(isNull);
 });
