@@ -9,6 +9,6 @@ it.each<[string, boolean]>([
   ['a1', false],
   ['1a', false],
   ['log', false],
-])('treats %s as a descriptor: %s', (target, descriptor) => {
-  expect(isDescriptor(target)).toBe(descriptor);
+])('treats %s as a descriptor: %s', (target, namesDescriptor) => {
+  expect(isDescriptor(target)).toBe(namesDescriptor);
 });

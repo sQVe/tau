@@ -14,6 +14,14 @@ const accessOf = (target: StreamTarget): FileAccess | undefined => {
   return undefined;
 };
 
+const pathOf = (target: StreamTarget): string | undefined => {
+  if (target.kind === 'file') {
+    return target.path;
+  }
+
+  return undefined;
+};
+
 const pipeTarget: StreamTarget = { kind: 'file', path: 'pipe.log', access: 'writeOnly' };
 
 const streamsFor = (command: string, pipeStdout?: StreamTarget): Streams => {
@@ -36,14 +44,20 @@ it.each<{
   name: string;
   command: string;
   pipeStdout?: StreamTarget;
-  targets: { descriptor: number; kind: StreamTarget['kind']; access?: FileAccess }[];
+  pipeDescriptors?: number[];
+  targets: {
+    descriptor: number;
+    kind: StreamTarget['kind'];
+    access?: FileAccess;
+    path?: string;
+  }[];
 }>([
   {
     name: 'a file after a bare `>&`',
     command: 'echo >&log',
     targets: [
-      { descriptor: 1, kind: 'file', access: 'writeOnly' },
-      { descriptor: 2, kind: 'file', access: 'writeOnly' },
+      { descriptor: 1, kind: 'file', access: 'writeOnly', path: 'log' },
+      { descriptor: 2, kind: 'file', access: 'writeOnly', path: 'log' },
     ],
   },
   {
@@ -62,14 +76,14 @@ it.each<{
   {
     name: 'a file after `<>` on standard input',
     command: 'cat 0<>log',
-    targets: [{ descriptor: 0, kind: 'file', access: 'readWrite' }],
+    targets: [{ descriptor: 0, kind: 'file', access: 'readWrite', path: 'log' }],
   },
   {
     name: 'a file after `&>`',
     command: 'echo &>log',
     targets: [
-      { descriptor: 1, kind: 'file', access: 'writeOnly' },
-      { descriptor: 2, kind: 'file', access: 'writeOnly' },
+      { descriptor: 1, kind: 'file', access: 'writeOnly', path: 'log' },
+      { descriptor: 2, kind: 'file', access: 'writeOnly', path: 'log' },
     ],
   },
   {
@@ -77,35 +91,35 @@ it.each<{
     command: 'echo >|log',
     targets: [
       { descriptor: 0, kind: 'terminal' },
-      { descriptor: 1, kind: 'file', access: 'writeOnly' },
+      { descriptor: 1, kind: 'file', access: 'writeOnly', path: 'log' },
     ],
   },
   {
     name: 'a command that writes to a pipe',
     command: 'echo',
     pipeStdout: pipeTarget,
-    targets: [{ descriptor: 1, kind: 'file', access: 'writeOnly' }],
+    pipeDescriptors: [1],
+    targets: [{ descriptor: 1, kind: 'file', access: 'writeOnly', path: 'pipe.log' }],
   },
   {
     name: 'a duplicate of a pipe standard output',
     command: 'echo 2>&1',
     pipeStdout: pipeTarget,
-    targets: [{ descriptor: 2, kind: 'file', access: 'writeOnly' }],
+    pipeDescriptors: [2],
+    targets: [{ descriptor: 2, kind: 'file', access: 'writeOnly', path: 'pipe.log' }],
   },
-])('resolves the streams for $name', ({ command, pipeStdout, targets }) => {
+])('resolves the streams for $name', ({ command, pipeStdout, pipeDescriptors, targets }) => {
   const streams = streamsFor(command, pipeStdout);
 
-  for (const { descriptor, kind, access } of targets) {
+  for (const { descriptor, kind, access, path } of targets) {
     const target = targetOf(streams, descriptor);
 
     expect(target.kind).toBe(kind);
     expect(accessOf(target)).toBe(access);
+    expect(pathOf(target)).toBe(path);
   }
 
-  const pipelineDescriptors =
-    pipeStdout === undefined ? [] : targets.map(({ descriptor }) => descriptor);
-
-  for (const descriptor of pipelineDescriptors) {
+  for (const descriptor of pipeDescriptors ?? []) {
     expect(targetOf(streams, descriptor)).toEqual(pipeStdout);
   }
 });
