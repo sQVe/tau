@@ -195,8 +195,8 @@ importers:
         specifier: 0.9.12
         version: 0.9.12
       cc-safety-net:
-        specifier: 2.8.2
-        version: 2.8.2
+        specifier: 2.8.3
+        version: 2.8.3
       entities:
         specifier: 9.0.0
         version: 9.0.0
@@ -2604,8 +2604,8 @@ packages:
   caniuse-lite@1.0.30001826:
     resolution: {integrity: sha512-wTB+9tIbLro/BCXwLuNV1meHE4L9dS6dArMDwgYfNBPMYScqClHyGunhkCSDtHhe/69Xl0sHlKgBVZ+fNsYtWA==}
 
-  cc-safety-net@2.8.2:
-    resolution: {integrity: sha512-O6SYf5oOdhiJrHj6SdTbbuvkaZuNAoBA5f8X8sX2ufJrGiBgPhucRTVA/j4tUw7z0fxCkbXBtyf3pSg+cPgKxA==}
+  cc-safety-net@2.8.3:
+    resolution: {integrity: sha512-nR4jTWOMpSgdrrhBMjEmQLXDX+GVMQdnHqW3CBJTOgktQu+JnuA/3k6+pQ7OhPIzzuWU23HXVudYnTWVubJ4wA==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -6272,7 +6272,7 @@ snapshots:
 
   caniuse-lite@1.0.30001826: {}
 
-  cc-safety-net@2.8.2: {}
+  cc-safety-net@2.8.3: {}
 
   chai@6.3.0: {}
 
