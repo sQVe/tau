@@ -3,6 +3,7 @@ import {
   decideDetachedOutput,
   scriptFileReason,
   unparseableReason,
+  unreadableOptionReason,
   unreadableReason,
   unreadableStdinReason,
   unverifiableReason,
@@ -66,6 +67,7 @@ export const blockedOutputReason = (value: unknown): string | undefined => {
 
   const guardReasons = new Set([
     blockReason,
+    unreadableOptionReason,
     unreadableReason,
     unreadableStdinReason,
     unparseableReason,

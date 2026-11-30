@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
 
+import { commaChain } from './fixtures/commaChain.js';
 import { maximumBraceDepth, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';
 
-const nestedBraceWord = (levels: number, first: string, second: string): string =>
-  `{${'{'.repeat(levels)}${first}${'}'.repeat(levels)},${second}}`;
+const capWord = commaChain(maximumBraceDepth, '-c', 'git commit');
+const pastCapWord = commaChain(maximumBraceDepth + 1, '-c', 'git commit');
 
 const table: { name: string; words: string[]; expected: ShellMode }[] = [
   {
@@ -129,20 +130,20 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
   },
   {
     name: 'unwraps a brace alternative at the depth cap',
-    words: [nestedBraceWord(maximumBraceDepth, '-c', 'git commit')],
+    words: [capWord],
     expected: {
       kind: 'file',
-      names: [nestedBraceWord(maximumBraceDepth, '-c', 'git commit')],
+      names: [capWord],
       codes: ['git commit'],
       stdinMayBeCode: true,
     },
   },
   {
     name: 'fails closed when a brace alternative exceeds the depth cap',
-    words: [nestedBraceWord(maximumBraceDepth + 1, '-c', 'git commit')],
+    words: [pastCapWord],
     expected: {
       kind: 'file',
-      names: [nestedBraceWord(maximumBraceDepth + 1, '-c', 'git commit'), 'git commit'],
+      names: [pastCapWord, ...Array.from({ length: maximumBraceDepth }, () => 'git commit')],
       codes: ['git commit'],
       stdinMayBeCode: true,
     },
@@ -158,9 +159,19 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     },
   },
   {
-    name: 'records an inline code once when an earlier word already added it',
+    name: 'refuses an unreadable option word before an inline code',
     words: ['-$FLAG', '-c', 'x'],
-    expected: { kind: 'inline', codes: ['x'] },
+    expected: { kind: 'unreadable' },
+  },
+  {
+    name: 'records an inline code once when an earlier word already added it',
+    words: ['{$FLAG,x}', '-c', 'x'],
+    expected: {
+      kind: 'file',
+      names: ['{$FLAG,x}', 'x'],
+      codes: ['x'],
+      stdinMayBeCode: false,
+    },
   },
   {
     name: 'keeps an earlier candidate next to an option word after c',
@@ -280,7 +291,7 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
   {
     name: 'treats a lone dollar brace alternative as a file operand',
     words: ['{$,a}', '$DOC'],
-    expected: { kind: 'file', names: ['{$,a}'], codes: [], stdinMayBeCode: false },
+    expected: { kind: 'file', names: ['{$,a}', '$'], codes: [], stdinMayBeCode: false },
   },
   {
     name: 'keeps a brace file when a later inline option decides the mode',
@@ -335,7 +346,12 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
   {
     name: 'keeps a nested value-taking option out of the file candidates',
     words: ['{{-o},extglob}'],
-    expected: { kind: 'file', names: ['{{-o},extglob}'], codes: [], stdinMayBeCode: true },
+    expected: {
+      kind: 'file',
+      names: ['{{-o},extglob}', '{-o}'],
+      codes: [],
+      stdinMayBeCode: false,
+    },
   },
   {
     name: 'records the script after a flat value-taking option',
@@ -382,9 +398,9 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     words: ['{{-O},extglob}'],
     expected: {
       kind: 'file',
-      names: ['{{-O},extglob}', 'extglob'],
-      codes: ['extglob'],
-      stdinMayBeCode: true,
+      names: ['{{-O},extglob}', '{-O}'],
+      codes: [],
+      stdinMayBeCode: false,
     },
   },
   {
@@ -460,7 +476,7 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
   {
     name: 'marks an unresolved option word as possible standard input',
     words: ['-$FLAG', 'x'],
-    expected: { kind: 'file', names: ['x'], codes: ['x'], stdinMayBeCode: true },
+    expected: { kind: 'unreadable' },
   },
   {
     name: 'adds an expansion brace alternative as code and file',
@@ -477,9 +493,9 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
     words: ['{{-c},$CMD}'],
     expected: {
       kind: 'file',
-      names: ['{{-c},$CMD}'],
-      codes: ['$CMD'],
-      stdinMayBeCode: true,
+      names: ['{{-c},$CMD}', '{-c}'],
+      codes: [],
+      stdinMayBeCode: false,
     },
   },
   {
@@ -548,7 +564,7 @@ it('unwraps a deeply nested brace word without overflowing', () => {
     kind: 'file',
     names: [word],
     codes: [],
-    stdinMayBeCode: true,
+    stdinMayBeCode: false,
   });
 }, 30_000);
 

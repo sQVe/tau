@@ -14,12 +14,13 @@ import { gitEnvironment } from '../../git.js';
 import { readTextWithinSync } from '../../record.js';
 import { parseShellCommands, quoteShellArgument } from '../../shell/shell.js';
 import type { ShellCommand } from '../../shell/shell.js';
+import { expandsAnywhere } from '../../shell/shellExpansion.js';
 import { streamsOf, targetOf, terminal } from '../../shell/shellStreams.js';
 import { splitEnvString } from '../../wrapperAnalysis/envSplitString.js';
 import { matchesOption, optionValue } from './optionValue.js';
 import { isOptionWord, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';
-import { blocksUnresolvedDecidingWord, commandName, expandsAnywhere } from './unresolvedWords.js';
+import { blocksUnresolvedDecidingWord, commandName } from './unresolvedWords.js';
 import type { TextOrigin } from './unresolvedWords.js';
 
 export type NamedFileFacts =

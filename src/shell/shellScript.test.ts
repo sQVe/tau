@@ -70,9 +70,32 @@ it('reads the script after a flag word that sets -c and takes a value', () => {
 });
 
 it('reports a shell option word with a capital O as unreadable', () => {
-  expect(shellScriptOf(['bash', '-cO', 'pipefail', 'cmd'])).toEqual({ kind: 'unreadable' });
-  expect(shellScriptOf(['bash', '-O', 'x.sh', 'y.sh'])).toEqual({ kind: 'unreadable' });
-  expect(shellScriptOf(['bash', '-Os', 'script.sh'])).toEqual({ kind: 'unreadable' });
+  expect(shellScriptOf(['bash', '-cO', 'pipefail', 'cmd'])).toEqual({
+    kind: 'unreadable',
+    cause: 'optionWord',
+  });
+
+  expect(shellScriptOf(['bash', '-O', 'x.sh', 'y.sh'])).toEqual({
+    kind: 'unreadable',
+    cause: 'optionWord',
+  });
+
+  expect(shellScriptOf(['bash', '-Os', 'script.sh'])).toEqual({
+    kind: 'unreadable',
+    cause: 'optionWord',
+  });
+});
+
+it('reports a shell option word with an expansion as an unreadable option word', () => {
+  expect(shellScriptOf(['bash', `-\${X}`, 'extglob', 'commit.sh'])).toEqual({
+    kind: 'unreadable',
+    cause: 'optionWord',
+  });
+});
+
+it('reads the code after an option terminator as a script', () => {
+  expect(shellScriptOf(['bash', '-c', '--', '-O'])).toEqual({ kind: 'script', script: '-O' });
+  expect(shellScriptOf(['bash', '-c', '-', '-O'])).toEqual({ kind: 'script', script: '-O' });
 });
 
 it('reads the script after an option terminator that never names the script', () => {
@@ -180,7 +203,10 @@ it('splits an env -S value with env word rules', () => {
 });
 
 it('reports an env -S value that depends on the environment as unreadable', () => {
-  expect(shellScriptOf(['env', '-S', `\${SHELL} -c cmd`])).toEqual({ kind: 'unreadable' });
+  expect(shellScriptOf(['env', '-S', `\${SHELL} -c cmd`])).toEqual({
+    kind: 'unreadable',
+    cause: 'envSplitValue',
+  });
 
   expect(shellScriptOf(['env', '-S', `'\${SHELL}' -c cmd`])).toEqual({ kind: 'none' });
 });

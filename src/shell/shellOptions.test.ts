@@ -42,6 +42,12 @@ it.each([
   { word: '-Oextglob', expected: { kind: 'unreadable' } },
   { word: '-Oo', expected: { kind: 'unreadable' } },
   { word: '-oO', expected: { kind: 'unreadable' } },
+  { word: `-\${X}`, expected: { kind: 'unreadable' } },
+  { word: `+\${X}`, expected: { kind: 'unreadable' } },
+  { word: `-O\${EMPTY}`, expected: { kind: 'unreadable' } },
+  { word: `-o\${EMPTY}`, expected: { kind: 'unreadable' } },
+  { word: '-c$X', expected: { kind: 'unreadable' } },
+  { word: '--rcfile=$RC', expected: { kind: 'unreadable' } },
   { word: '-euo', expected: { kind: 'value' } },
   { word: '-oco', expected: { kind: 'unreadable' } },
   { word: '-oo', expected: { kind: 'unreadable' } },
@@ -158,6 +164,10 @@ it('reads the same script file and possible standard input from both guards for 
 });
 
 it('reads the same doubt from both guards for -ocdablevars', () => {
-  expect(shellScriptOf(['bash', '-ocdablevars', 'f.sh'])).toEqual({ kind: 'unreadable' });
+  expect(shellScriptOf(['bash', '-ocdablevars', 'f.sh'])).toEqual({
+    kind: 'unreadable',
+    cause: 'optionWord',
+  });
+
   expect(shellMode(['-ocdablevars', 'f.sh'])).toEqual({ kind: 'unreadable' });
 });

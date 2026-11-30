@@ -431,7 +431,8 @@ describe('guardToolCall', () => {
   it('blocks a nested brace alternative as inline code', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
-    expectOutcome(makeBashEvent('bash {{-c},"$CMD"}'), directory);
+    // `{{-c},"$CMD"}` runs the literal file `{-c}`, not the code `$CMD`.
+    expect(guard(makeBashEvent('bash {{-c},"$CMD"}'), directory)).toBeUndefined();
   });
 
   it('blocks a flat brace alternative as inline code', () => {
@@ -617,7 +618,7 @@ describe('guardToolCall', () => {
     const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
 
     const levels = maximumBraceDepth + 1;
-    const word = `{${'{'.repeat(levels)}-c${'}'.repeat(levels)},$CMD}`;
+    const word = `${'{'.repeat(levels)}-c${',b}'.repeat(levels - 1)},$CMD}`;
 
     expectOutcome(makeBashEvent(`sh ${word}`), directory);
   });

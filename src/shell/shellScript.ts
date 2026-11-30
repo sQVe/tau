@@ -9,19 +9,22 @@ import { classifyShellOption, takesShellOptionValue } from './shellOptions.js';
 import type { ShellOptionWord, ShellStdinMode } from './shellOptions.js';
 
 // The script a command runs through a shell: a shell's `-c` word, a wrapper's script option, the
-// words `watch` joins, or a script file operand the caller must read itself. An `env -S` value that
-// cannot be resolved has no script the caller can read, so the caller must not treat the command as
-// running no script.
+// words `watch` joins, or a script file operand the caller must read itself. A script the caller
+// cannot read is unreadable for one of two causes: an `env -S` value that cannot be resolved, or a
+// shell option word whose letters the shells disagree on. The caller must not treat either command
+// as running no script.
+type ShellUnreadableCause = 'envSplitValue' | 'optionWord';
+
 export type ShellScript =
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'file'; readonly path: string }
   | { readonly kind: 'none' }
-  | { readonly kind: 'unreadable' };
+  | { readonly kind: 'unreadable'; readonly cause: ShellUnreadableCause };
 
 type ShellOperand =
   | { readonly kind: 'script'; readonly script: string }
   | { readonly kind: 'file'; readonly path: string }
-  | { readonly kind: 'unreadable' };
+  | { readonly kind: 'unreadable'; readonly cause: ShellUnreadableCause };
 
 interface ShellFlags {
   readonly namesScript: boolean;
@@ -92,7 +95,7 @@ const shellOptionOperand = (words: readonly string[]): ShellOperand | undefined 
     const option = classifyShellOption(word);
 
     if (option.kind === 'unreadable') {
-      return { kind: 'unreadable' };
+      return { kind: 'unreadable', cause: 'optionWord' };
     }
 
     flags = shellFlagsWith(flags, option);
@@ -201,7 +204,7 @@ export const shellScriptOf = (words: readonly string[]): ShellScript => {
   }
 
   if (expanded.unreadable) {
-    return { kind: 'unreadable' };
+    return { kind: 'unreadable', cause: 'envSplitValue' };
   }
 
   const headName = commandNameOf(expanded.words[index] ?? '');
