@@ -104,8 +104,8 @@ const braceAlternatives = (word: string): string[] | undefined => {
     }
   }
 
-  // A brace with no top-level comma at its own level is not split by this brace; an inner brace or
-  // a range still expands. The sequence form, such as `{1..3}`, is not modelled here.
+  // Only a top-level comma splits a brace here, so a word with no top-level comma stays one word.
+  // That misses a nested-only comma and a sequence such as `{1..3}`, which the shells still expand.
   if (!sawComma) {
     return undefined;
   }

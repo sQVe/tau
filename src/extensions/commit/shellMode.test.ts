@@ -4,6 +4,9 @@ import { commaChain } from './fixtures/commaChain.js';
 import { maximumBraceDepth, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';
 
+const capWord = commaChain(maximumBraceDepth, '-c', 'git commit');
+const pastCapWord = commaChain(maximumBraceDepth + 1, '-c', 'git commit');
+
 const table: { name: string; words: string[]; expected: ShellMode }[] = [
   {
     name: 'reads standard input with no words',
@@ -127,23 +130,20 @@ const table: { name: string; words: string[]; expected: ShellMode }[] = [
   },
   {
     name: 'unwraps a brace alternative at the depth cap',
-    words: [commaChain(maximumBraceDepth, '-c', 'git commit')],
+    words: [capWord],
     expected: {
       kind: 'file',
-      names: [commaChain(maximumBraceDepth, '-c', 'git commit')],
+      names: [capWord],
       codes: ['git commit'],
       stdinMayBeCode: true,
     },
   },
   {
     name: 'fails closed when a brace alternative exceeds the depth cap',
-    words: [commaChain(maximumBraceDepth + 1, '-c', 'git commit')],
+    words: [pastCapWord],
     expected: {
       kind: 'file',
-      names: [
-        commaChain(maximumBraceDepth + 1, '-c', 'git commit'),
-        ...Array.from({ length: maximumBraceDepth }, () => 'git commit'),
-      ],
+      names: [pastCapWord, ...Array.from({ length: maximumBraceDepth }, () => 'git commit')],
       codes: ['git commit'],
       stdinMayBeCode: true,
     },
