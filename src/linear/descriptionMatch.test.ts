@@ -63,9 +63,51 @@ it.each<{
     expected: false,
   },
   {
-    name: 'counts a missing final newline as a different description',
+    name: 'matches a saved description with a final newline against a body without one',
     saved: 'one\n',
     body: 'one',
+    expected: true,
+  },
+  {
+    name: 'matches a body whose final newline Linear does not store',
+    saved: 'one',
+    body: 'one\n',
+    expected: true,
+  },
+  {
+    name: 'matches a body that ends with more than one newline',
+    saved: 'one',
+    body: 'one\n\n',
+    expected: true,
+  },
+  {
+    name: 'matches a body that ends with a CRLF newline',
+    saved: 'one',
+    body: 'one\r\n',
+    expected: true,
+  },
+  {
+    name: 'matches a body whose lines end with CRLF',
+    saved: 'one\ntwo',
+    body: 'one\r\ntwo\r\n',
+    expected: true,
+  },
+  {
+    name: 'matches a body whose lines end with a lone CR',
+    saved: 'one\ntwo',
+    body: 'one\rtwo\r',
+    expected: true,
+  },
+  {
+    name: 'counts trailing spaces before the final newline as a change',
+    saved: 'one',
+    body: 'one  \n',
+    expected: false,
+  },
+  {
+    name: 'counts a changed line before the final newline as a change',
+    saved: 'one',
+    body: 'two\n',
     expected: false,
   },
 ])('$name', ({ saved, body, expected }) => {

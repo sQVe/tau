@@ -37,5 +37,23 @@ const withoutListMarkers = (description: string) => {
   return lines.join('\n');
 };
 
+// Linear drops the newlines that end a description, so compare both sides as Linear stores them.
+const withoutTrailingNewlines = (description: string) => {
+  let end = description.length;
+
+  while (description.charAt(end - 1) === '\n') {
+    end -= 1;
+  }
+
+  return description.slice(0, end);
+};
+
+// Linear stores line feeds, so a body file saved with other line endings would differ on every line.
+const toLineFeeds = (description: string) =>
+  description.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+
+const comparable = (description: string) =>
+  withoutListMarkers(withoutTrailingNewlines(toLineFeeds(description)));
+
 export const sameDescription = (saved: string, body: string | undefined): boolean =>
-  body !== undefined && withoutListMarkers(saved) === withoutListMarkers(body);
+  body !== undefined && comparable(saved) === comparable(body);

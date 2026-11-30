@@ -133,6 +133,36 @@ describe('planWrites', () => {
       problems: [],
     },
     {
+      case: 'slice body that ends with a newline',
+      draft: { ...draft(['ME-2']), sliceBodies: ['Body 1\n'] },
+      container: container([child(1)]),
+      writes: [],
+      problems: [],
+    },
+    {
+      case: 'slice body that ends with a newline and changed text',
+      draft: { ...draft(['ME-2']), sliceBodies: ['Changed\n'] },
+      container: container([child(1)]),
+      writes: [
+        { kind: 'updateSlice', number: 1, identifier: 'ME-2', title: false, description: true },
+      ],
+      problems: [],
+    },
+    {
+      case: 'slice body that ends with a CRLF newline',
+      draft: { ...draft(['ME-2']), sliceBodies: ['Body 1\r\n'] },
+      container: container([child(1)]),
+      writes: [],
+      problems: [],
+    },
+    {
+      case: 'container body that ends with a newline',
+      draft: { ...draft([]), containerBody: 'Design\n' },
+      container: container([]),
+      writes: [],
+      problems: [],
+    },
+    {
       case: 'slice body that differs only in list markers',
       draft: { ...draft(['ME-2']), sliceBodies: ['- one\n  - two\nkeep - dash'] },
       container: container([child(1, { description: '* one\n  * two\nkeep - dash' })]),
