@@ -191,8 +191,8 @@ export const createArchitectTool = (
   return defineTool({
     name: 'architect',
     label: 'Architect',
-    description: `- open: with request, starts or resumes it beside the lead. Returns {status, sessionFile, model} or {status: "running", terminal}; model is the started provider/model-id, or "unknown" when no terminal was reported. Send a live one the request with handover.
-- ask: with question or gate, a gate record path. Live: {queued|unknown, askId, note}; follow note, retry unknown by askId. Else hidden: {askId, answer} or needsOpen. Refuses if busy.
+    description: `- open: with request, starts or resumes it beside you. Returns {status, sessionFile, model} or {status: "running", terminal, delivered: false, next}; model is the provider/model-id or "unknown" when unreported. On a running architect it sends nothing; next says how to send.
+- ask: with question or gate. Live: {queued|unknown, askId, note}; follow note, retry unknown by askId. Else hidden: {askId, answer} or needsOpen. Refuses if busy.
 - gate: classifies request and restatement. Returns {decision, label, confidence, recordPath}. Gate only a new request; an acceptance reply follows your offer. Follow specified; on open, open it; on uncertain, ask with gate = recordPath.`,
     promptSnippet: 'Open, ask, or gate the checkout architect.',
     parameters,

@@ -17,6 +17,7 @@ import {
 } from './fixtures/openHarness.js';
 import { contextOf, holdLock, recordSession, releaseLock, setup } from './fixtures/toolHarness.js';
 import { architectLockPath } from './lock.js';
+import { openNotDeliveredMessage } from './open/open.js';
 import { writeArchitectRecord } from './record.js';
 
 const lockReads = vi.hoisted(() => ({
@@ -206,7 +207,14 @@ it('open reports a live architect terminal while a live holder keeps the lock', 
 
   const result = await open(tool, root, { request: openRequest });
 
-  expect(result.details).toEqual({ action: 'open', status: 'running', terminal: 't-architect' });
+  expect(result.details).toEqual({
+    action: 'open',
+    status: 'running',
+    terminal: 't-architect',
+    delivered: false,
+    next: openNotDeliveredMessage,
+  });
+
   expect(appCommands(app)).toEqual(['ls']);
 });
 
@@ -239,7 +247,14 @@ it('open reports the terminal a version 1 record names while a live holder keeps
 
   const result = await open(tool, root, { request: openRequest });
 
-  expect(result.details).toEqual({ action: 'open', status: 'running', terminal: 't-architect' });
+  expect(result.details).toEqual({
+    action: 'open',
+    status: 'running',
+    terminal: 't-architect',
+    delivered: false,
+    next: openNotDeliveredMessage,
+  });
+
   expect(appCommands(app)).toEqual(['ls']);
 });
 
@@ -300,7 +315,14 @@ it('open reuses the recorded terminal while a running ask names a different term
 
   const result = await open(tool, root, { request: openRequest });
 
-  expect(result.details).toEqual({ action: 'open', status: 'running', terminal: 't-architect' });
+  expect(result.details).toEqual({
+    action: 'open',
+    status: 'running',
+    terminal: 't-architect',
+    delivered: false,
+    next: openNotDeliveredMessage,
+  });
+
   expect(appCommands(app)).toEqual(['ls']);
 });
 

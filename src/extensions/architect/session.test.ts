@@ -30,7 +30,7 @@ import {
 } from './fixtures/visibleSession.js';
 import type { StartLiveAsk } from './liveAsk.js';
 import { architectLockPath, claimArchitectLock } from './lock.js';
-import { openArchitect } from './open/open.js';
+import { openArchitect, openNotDeliveredMessage } from './open/open.js';
 import { failOpenLiveAsks } from './open/openLiveAsks.js';
 import {
   askRecordDirectory,
@@ -848,7 +848,13 @@ it('keeps the lock across a reload and adopts it at the next start', async () =>
 
   const launches = appCommands(app).filter((name) => name === 'pane.split' || name === 'space.new');
 
-  expect(opened).toEqual({ status: 'running', terminal: 't-architect' });
+  expect(opened).toEqual({
+    status: 'running',
+    terminal: 't-architect',
+    delivered: false,
+    next: openNotDeliveredMessage,
+  });
+
   expect(launches).toEqual([]);
 
   const askHc = createHcFake();

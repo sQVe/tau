@@ -38,7 +38,7 @@ export interface OpenRequest {
 
 export type OpenResult =
   | { status: 'opened'; sessionFile: null; model: string }
-  | { status: 'running'; terminal: string }
+  | { status: 'running'; terminal: string; delivered: false; next: string }
   | { status: 'resumed'; sessionFile: string; model: string };
 
 interface PreparedArchitectStart {
@@ -304,6 +304,9 @@ const blockedStartError = (root: string, blocker: StartFenceBlocker): Error => {
   return message === undefined ? startingError(root) : new Error(message);
 };
 
+export const openNotDeliveredMessage =
+  'The request was not delivered. Send it with `handover` `send` after `hc wait` shows the architect ended its turn.';
+
 export const openKeptClaimMessage = (root: string): string =>
   `The architect in ${root} did not take the checkout lock, so the checkout stays reserved until this lead session exits. Stop the started terminal, or end this lead session, before calling architect open again.`;
 
@@ -535,7 +538,12 @@ export const openArchitect = async (
   const running = await runningTerminal(request, record);
 
   if (running !== undefined) {
-    return { status: 'running', terminal: running };
+    return {
+      status: 'running',
+      terminal: running,
+      delivered: false,
+      next: openNotDeliveredMessage,
+    };
   }
 
   const acquisition = await acquireStartFence(request.root, claimOptions);
