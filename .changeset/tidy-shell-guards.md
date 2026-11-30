@@ -10,12 +10,13 @@ Verdicts that tighten, with their bash and zsh probes:
 
 - The commit guard blocks `bash -O${EMPTY} extglob script.sh`. bash prints `FROM_script.sh`, while
   zsh prints `FROM_extglob`, so the shells run different scripts.
-- Every guard blocks an unresolved option word, such as `bash -${X} extglob commit.sh`,
-  `-o${EMPTY}`, `+$X`, and `--rcfile=$RC`. bash prints `FROM_extglob` for
-  `bash -${X} extglob commit.sh` with `X` unset and `FROM_commit.sh` with `X=O`, while zsh prints
-  `FROM_extglob` for `zsh -O extglob commit.sh`. The cost is a false block on `bash -$FLAGS f.sh`:
-  `bash --e harmless.sh` exits 2 with `bash: --e: invalid option`, and
-  `bash --rcfile=/dev/null harmless.sh` exits 2 with `bash: --rcfile=/dev/null: invalid option`.
+- Every guard blocks an unresolved option word, such as `bash -${X} extglob commit.sh`. bash prints
+  `FROM_extglob` with `X` unset and `FROM_commit.sh` with `X=O`, while `zsh -O extglob commit.sh`
+  prints `FROM_extglob`. The same rule covers `-o${EMPTY}`, `+$X`, and `--rcfile=$RC`. The cost is a
+  false block on `bash -$FLAGS f.sh`: `bash --e harmless.sh` exits 2 with
+  `bash: --e: invalid option`, and `bash --rcfile=/dev/null harmless.sh` exits 2 with
+  `bash: --rcfile=/dev/null: invalid option`, while `zsh --rcfile=/dev/null harmless.sh` exits 1
+  with `zsh: no such option: rcfile=/dev/null`.
 - The commit guard now judges `extglob` in `sh {{-O,extglob},commit.sh}`. bash and zsh both print
   `<-O><extglob><commit.sh>` for `printf '<%s>' {{-O,extglob},commit.sh}`, and
   `zsh -O extglob commit.sh` prints `FROM_extglob`.
@@ -34,8 +35,9 @@ Verdicts that tighten, with their bash and zsh probes:
 
 Verdicts that loosen, with their bash and zsh probes:
 
-- The commit guard allows `bash -c -- '-O'` and `bash -c - '-O'`. bash and zsh both exit 127 with
-  `-O: command not found`, so the code text runs nothing.
+- The commit guard allows `bash -c -- '-O'` and `bash -c - '-O'`. bash exits 127 with
+  `bash: line 1: -O: command not found`, and zsh exits 127 with `zsh:1: command not found: -O`, so
+  the code text runs nothing.
 - The commit guard allows `bash {{-c},"$CMD"}`. bash and zsh both print `<{-c}><commit.sh>` for
   `printf '<%s>' {{-c},commit.sh}`, so the word runs the literal file `{-c}`.
 - The commit guard allows `sh {-o} harmless.sh`. bash and zsh both print `<{-o}>` for
@@ -44,4 +46,4 @@ Verdicts that loosen, with their bash and zsh probes:
 A brace whose own level has no top-level comma is not split by that brace, but an inner brace or a
 range still expands, and the guard keeps the raw word as the file candidate. That limit is older
 than this change: `printf '<%s>' {{commit.sh,other.sh}}` prints `<{commit.sh}><{other.sh}>`, so the
-file word is `{commit.sh}`, not `commit.sh`, and `printf '<%s>' {1..3}` prints `1 2 3`.
+file word is `{commit.sh}`, not `commit.sh`, and `printf '<%s>' {1..3}` prints `<1><2><3>`.
