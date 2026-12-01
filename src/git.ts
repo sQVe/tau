@@ -293,6 +293,11 @@ export const runGit = (
 
 const notRepositoryExitCode = 128;
 
+// Git also exits 128 when it refuses a checkout, such as for dubious ownership. Tau runs Git with
+// LC_ALL=C, so this message is stable.
+export const isMissingRepository = (result: { exitCode: number | null; stderr: string }): boolean =>
+  result.exitCode === notRepositoryExitCode && result.stderr.includes('not a git repository');
+
 const gitFailure = (commandArguments: string[], result: GitResult): Error =>
   new Error(`git ${commandArguments.join(' ')} failed: ${result.stderr.trim()}`);
 
@@ -419,10 +424,7 @@ export const isGitRepository = async (folder: string): Promise<boolean> => {
     return true;
   }
 
-  const missingRepository =
-    result.exitCode === notRepositoryExitCode && result.stderr.includes('not a git repository');
-
-  if (missingRepository) {
+  if (isMissingRepository(result)) {
     return false;
   }
 

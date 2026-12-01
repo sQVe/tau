@@ -1,7 +1,7 @@
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 
-import { runGit } from '../../git.js';
+import { isMissingRepository, runGit } from '../../git.js';
 import { loadTddConfig } from './config.js';
 import type { LoadedTddConfig } from './config.js';
 import { createTestObservation, observationDirectory } from './observation.js';
@@ -47,7 +47,11 @@ const findRepositoryRoot = async (cwd: string): Promise<RepositoryRoot> => {
     timeoutMilliseconds: 5000,
   });
 
-  const root = repositoryRootFrom(cwd, { ...result, stdout: result.stdout.toString('utf8') });
+  const root = repositoryRootFrom(
+    cwd,
+    { ...result, stdout: result.stdout.toString('utf8') },
+    isMissingRepository(result),
+  );
 
   return root.kind === 'error'
     ? root

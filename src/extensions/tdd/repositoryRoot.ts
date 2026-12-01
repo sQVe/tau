@@ -6,15 +6,14 @@ interface GitFacts {
   stderr: string;
 }
 
-// Git also exits 128 when it refuses a checkout, such as for dubious ownership. Tau runs Git with
-// LC_ALL=C, so this message is stable.
-const isOutsideCheckout = (git: GitFacts): boolean =>
-  git.exitCode !== 0 && git.stderr.includes('not a git repository');
-
-export const repositoryRootFrom = (cwd: string, git: GitFacts): RepositoryRoot => {
+export const repositoryRootFrom = (
+  cwd: string,
+  git: GitFacts,
+  missingRepository: boolean,
+): RepositoryRoot => {
   const failure = `Tau could not find the Git checkout root of ${cwd}`;
 
-  if (isOutsideCheckout(git)) {
+  if (missingRepository) {
     return { kind: 'root', path: cwd };
   }
 

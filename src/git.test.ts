@@ -12,6 +12,7 @@ import { temporaryDirectory } from '../tests/temporaryDirectoryHarness.js';
 import {
   findCheckoutRoot,
   isGitRepository,
+  isMissingRepository,
   readGit,
   readGitUnlessMissing,
   runGit,
@@ -311,6 +312,44 @@ it('throws the Git reason when the repository config is malformed', async ({ onT
     /git rev-parse --git-dir failed: fatal: bad config line/u,
   );
 });
+
+it.for([
+  {
+    name: 'a missing repository',
+    exitCode: 128,
+    stderr: 'fatal: not a git repository (or any of the parent directories)',
+    expected: true,
+  },
+  {
+    name: 'a Git refusal',
+    exitCode: 128,
+    stderr: "fatal: detected dubious ownership in repository at '/repo'",
+    expected: false,
+  },
+  {
+    name: 'a Gitfile that names no repository',
+    exitCode: 128,
+    stderr: 'fatal: gitfile does not point to a valid repository: /repo/.git',
+    expected: false,
+  },
+  {
+    name: 'another exit code',
+    exitCode: 1,
+    stderr: 'fatal: not a git repository',
+    expected: false,
+  },
+  {
+    name: 'a Git that did not run',
+    exitCode: null,
+    stderr: 'spawn git ENOENT',
+    expected: false,
+  },
+] as const)(
+  'classifies $name as a missing repository: $expected',
+  ({ exitCode, stderr, expected }) => {
+    expect(isMissingRepository({ exitCode, stderr })).toBe(expected);
+  },
+);
 
 it('adds the environment on top of the scrubbed one', async ({ onTestFinished }) => {
   const root = await createTemporaryRepository(onTestFinished);
