@@ -127,7 +127,8 @@ const applyInputRedirection = (streams: Streams, redirection: TargetRedirection)
   } else if (operator === '<>') {
     streams.set(descriptor, fileTarget(target, 'readWrite'));
   } else if (operator === '<<<') {
-    streams.set(descriptor, { kind: 'text', text: target });
+    // Bash writes the here-string word followed by one newline.
+    streams.set(descriptor, { kind: 'text', text: `${target}\n` });
   } else {
     applyAmpersand(streams, fileDescriptor, 0, target);
   }
