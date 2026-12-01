@@ -32,11 +32,8 @@ type Step =
 interface Walk {
   readonly commands: readonly ShellCommand[];
   readonly programOf: (command: ShellCommand) => StdinProgram | undefined;
-  // A stream is consumed, so a command's stdin is read once even when the pipeline names it again.
   readonly readers: Set<number>;
-  // A producer's output is emitted once even when several consumers read the same pipe.
   readonly producers: Set<number>;
-  // The commands whose producers are still being walked, so a pipe cycle fails closed.
   readonly active: Set<number>;
   readonly parts: StdinPart[];
   unreadable: boolean;
@@ -51,9 +48,6 @@ const filePart = (path: string): StdinPart => ({ kind: 'file', path });
 const fileSources = (path: string): StdinSources =>
   expandsAnywhere(path) ? unreadable : streamOf(filePart(path));
 
-// A text target is a heredoc or here-string, which is shell code. A readable file is a file, and a
-// write-only or closed descriptor carries nothing. A kind this resolver does not name fails closed.
-// A terminal target reads the pipe from the producers.
 const ownSourcesOf = (command: ShellCommand): StdinSources | 'pipe' => {
   const stdin = targetOf(streamsOf(command, new Map([[0, terminal]])), 0);
 
@@ -216,8 +210,6 @@ const visitProducer = (walk: Walk, steps: Step[], index: number): void => {
   }
 
   if (program.name !== 'cat') {
-    // The guard cannot read this producer's output, so it ends the current script. A boundary
-    // before any part separates nothing.
     if (walk.parts.length > 0) {
       walk.parts.push({ kind: 'boundary' });
     }

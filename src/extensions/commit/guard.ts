@@ -57,7 +57,6 @@ type InterpreterSources =
       readonly kind: 'sources';
       readonly files: string[];
       readonly code: string[];
-      // The parts of a piped standard input, in stream order, as one script.
       readonly stdin: StdinPart[];
       readonly pathFirst?: boolean;
     }
@@ -128,7 +127,6 @@ type StdinPartText =
   | { readonly kind: 'block' }
   | { readonly kind: 'none' };
 
-// A boundary is a marker between scripts, not content.
 type StdinContentPart = Exclude<StdinPart, { readonly kind: 'boundary' }>;
 
 export const commitGuardReason =
@@ -1329,9 +1327,6 @@ const stdinPartText = (
   return { kind: 'none' };
 };
 
-// A shell reads its whole piped standard input as one stream, so the guard joins the parts and
-// parses the result once, within the bound of one script file. A producer whose output the guard
-// cannot see ends the current segment, so the guard parses the parts around it separately.
 const stdinStreamBlocks = (
   parts: readonly StdinPart[],
   directory: string,
