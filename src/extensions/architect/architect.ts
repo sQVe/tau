@@ -11,9 +11,14 @@ import type { AnswerTracker } from './answer.js';
 import { createAskAdmissions } from './ask/askAcceptance.js';
 import type { AskAdmissions } from './ask/askAcceptance.js';
 import { registerAskMode } from './ask/askMode.js';
-import { handoverSendTarget, handoverTargetRefusal } from './handoverTargetDecision.js';
+import {
+  handoverSendFinal,
+  handoverSendTarget,
+  handoverTargetRefusal,
+} from './handoverTargetDecision.js';
 import { blockFinalHandover } from './open/openLiveAsks.js';
 import { finalHandoverResult } from './queuedHandover.js';
+import { readLiveAskLeadTerminals } from './record.js';
 import {
   createHeldLockToken,
   endArchitectSession,
@@ -43,7 +48,20 @@ const registerVisibleArchitect = (
     }
 
     const target = handoverSendTarget(event);
-    const refusal = handoverTargetRefusal(target, session.leadTerminal);
+    const targetDiffers = target !== undefined && target !== session.leadTerminal;
+    const hasLaunchLead = session.leadTerminal !== null && session.leadTerminal !== '';
+
+    const askLeadTerminals =
+      targetDiffers && hasLaunchLead
+        ? await readLiveAskLeadTerminals(session.root, session.owner.sessionId)
+        : [];
+
+    const refusal = handoverTargetRefusal({
+      target,
+      final: handoverSendFinal(event),
+      leadTerminal: session.leadTerminal,
+      askLeadTerminals,
+    });
 
     if (refusal !== undefined) {
       return { block: true, reason: refusal };

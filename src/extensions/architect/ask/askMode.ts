@@ -5,7 +5,11 @@ import type { ExtensionAPI, ToolResultEvent } from '@earendil-works/pi-coding-ag
 
 import { appendSystemPrompt } from '../../../instructions/systemPrompt.js';
 import { isRecord } from '../../../schema/schema.js';
-import { handoverSendTarget, handoverTargetRefusal } from '../handoverTargetDecision.js';
+import {
+  handoverSendFinal,
+  handoverSendTarget,
+  handoverTargetRefusal,
+} from '../handoverTargetDecision.js';
 import { isQueuedHandover } from '../queuedHandover.js';
 import { readAskRecordAt, updateHiddenAskRecordAt } from '../record.js';
 import type { AskRecord } from '../record.js';
@@ -45,7 +49,13 @@ export const registerAskMode = (
     }
 
     const record = await readAskRecordAt(recordPath);
-    const refusal = handoverTargetRefusal(target, record?.leadTerminal);
+
+    const refusal = handoverTargetRefusal({
+      target,
+      final: handoverSendFinal(event),
+      leadTerminal: record?.leadTerminal,
+      askLeadTerminals: [],
+    });
 
     return refusal === undefined ? undefined : { block: true, reason: refusal };
   });

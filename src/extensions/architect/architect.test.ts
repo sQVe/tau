@@ -373,6 +373,63 @@ it('a visible architect queues only the final handover to its current lead', asy
   expect(shutdown).toHaveBeenCalledTimes(1);
 });
 
+it('a visible architect allows a non-final handover to the lead of a live ask in any status', async ({
+  onTestFinished,
+}) => {
+  const { root, hc, fake, context } = await startRegisteredArchitect(onTestFinished, 't2');
+
+  const t1 = await startHandoverReceiver(
+    onTestFinished,
+    temporaryDirectory(onTestFinished, 'tau-architect-t1-'),
+    't1',
+    { sessionId: 'session-t1', outsideSlot: true },
+  );
+
+  const t3 = await startHandoverReceiver(
+    onTestFinished,
+    temporaryDirectory(onTestFinished, 'tau-architect-t3-'),
+    't3',
+    { sessionId: 'session-t3', outsideSlot: true },
+  );
+
+  advertiseInbox(hc, 't1', t1.path);
+  advertiseInbox(hc, 't3', t3.path);
+
+  await writeAskRecord(root, {
+    ...openAsk,
+    leadTerminal: 't3',
+    status: 'answered',
+    answer: 'Use --quick.',
+  });
+
+  onTestFinished(async () => {
+    await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
+  });
+
+  const input = { action: 'send' as const, terminal: 't3', file: 'note.md' };
+
+  await expect(callHandover(fake, input, context)).resolves.toEqual([undefined]);
+
+  const sent = await sendInboxMessage({
+    hc: { ...hc, cwd: root },
+    target: 't3',
+    body: { family: 'handover', payload: { text: 'Progress: done.\n' } },
+    refusal: 'Nothing was queued.',
+  });
+
+  expect(sent).toMatchObject({ status: 'queued', terminal: 't3' });
+  expect(await savedTexts(t3)).toEqual(['Progress: done.\n']);
+
+  const [finalBlocked] = await callHandover(fake, { ...input, final: true }, context);
+
+  expect(finalBlocked).toMatchObject({ block: true });
+
+  const [unknownBlocked] = await callHandover(fake, { ...input, terminal: 't1' }, context);
+
+  expect(unknownBlocked).toMatchObject({ block: true });
+  expect(await savedTexts(t3)).toEqual(['Progress: done.\n']);
+});
+
 it('only a visible architect registers the architect answer tool', ({ onTestFinished }) => {
   const architect = registerSession(onTestFinished, 'architect');
   const lead = registerSession(onTestFinished, 'lead');

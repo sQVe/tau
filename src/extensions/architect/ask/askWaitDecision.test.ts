@@ -19,7 +19,7 @@ const deadline = 70_000;
 
 const table: {
   name: string;
-  result: HcWaitResult;
+  result: HcWaitResult | undefined;
   now: number;
   deadline: number;
   expected: AskWaitStep;
@@ -79,6 +79,20 @@ const table: {
     now: 10_500,
     deadline,
     expected: { kind: 'waitAgain', secondsLeft: 60 },
+  },
+  {
+    name: 'waits with the seconds left before the first wait',
+    result: undefined,
+    now,
+    deadline,
+    expected: { kind: 'waitAgain', secondsLeft: 60 },
+  },
+  {
+    name: 'times out when no time is left before the first wait',
+    result: undefined,
+    now: deadline,
+    deadline,
+    expected: { kind: 'timeout' },
   },
 ];
 

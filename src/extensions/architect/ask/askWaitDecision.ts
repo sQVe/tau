@@ -7,12 +7,16 @@ export type AskWaitStep =
 
 const millisecondsPerSecond = 1000;
 
-export const askWaitStep = (result: HcWaitResult, now: number, deadline: number): AskWaitStep => {
-  if (result.ended && result.reason === 'exit') {
+export const askWaitStep = (
+  result: HcWaitResult | undefined,
+  now: number,
+  deadline: number,
+): AskWaitStep => {
+  if (result?.ended === true && result.reason === 'exit') {
     return { kind: 'exited' };
   }
 
-  if (!result.ended) {
+  if (result?.ended === false) {
     return { kind: 'timeout' };
   }
 

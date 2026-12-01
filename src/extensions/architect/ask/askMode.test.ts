@@ -8,10 +8,19 @@ import { fakeExtensionApi } from '../../../../tests/extensionApi.js';
 import { createTemporaryRepository } from '../../../../tests/gitRepository.js';
 import { temporaryDirectory } from '../../../../tests/temporaryDirectoryHarness.js';
 import { holdFileLock } from '../../../fileLock/fileLock.js';
-import { askRecordPath, readAskRecordAt, writeAskRecord, writeAskRecordAt } from '../record.js';
+import {
+  askRecordPath,
+  readAskRecordAt,
+  updateHiddenAskRecordAt,
+  writeAskRecord,
+  writeAskRecordAt,
+} from '../record.js';
 import type { HiddenAskRecord, LiveAskRecord } from '../record.js';
+import type * as RecordModule from '../record.js';
 import { askEndedDetail } from './askHiddenRun.js';
 import { askModePrompt, registerAskMode } from './askMode.js';
+
+vi.mock(import('../record.js'), { spy: true });
 
 const askRecord = (): HiddenAskRecord => ({
   version: 3,
@@ -180,6 +189,14 @@ it('ask mode leaves a record another writer settled before its update and does n
 
   const fake = fakeExtensionApi();
   const shutdown = vi.fn<() => void>();
+  const updateEntered = Promise.withResolvers<undefined>();
+  const actualRecord = await vi.importActual<typeof RecordModule>('../record.js');
+
+  vi.mocked(updateHiddenAskRecordAt).mockImplementationOnce(async (...args) => {
+    updateEntered.resolve(undefined);
+
+    return actualRecord.updateHiddenAskRecordAt(...args);
+  });
 
   const held = await holdFileLock({
     lockPath: `${path}.lock`,
@@ -191,10 +208,13 @@ it('ask mode leaves a record another writer settled before its update and does n
     throw new Error('The ask lock was not taken.');
   }
 
-  await writeAskRecordAt(path, settled);
   registerAskMode(fake.pi, () => directory, path);
 
   const settling = fake.handler('agent_settled')({}, { shutdown, cwd: directory } as never);
+
+  await updateEntered.promise;
+
+  await writeAskRecordAt(path, settled);
 
   await held.release();
   await settling;

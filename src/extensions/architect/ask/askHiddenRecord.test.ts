@@ -11,6 +11,7 @@ import { acquireStartFence } from '../startFence/startFence.js';
 import { askArchitect } from './ask.js';
 import type { AskRequest } from './ask.js';
 import {
+  askDeadlineSeconds,
   askEndedDetail,
   askEndedFailureDetail,
   askEndedReason,
@@ -303,8 +304,159 @@ it('recomputes the wait timeout after the retry delay', async ({ onTestFinished:
   });
 
   expect(waits).toBe(2);
-  expect(retryTimeout).toBeGreaterThan(0);
-  expect(retryTimeout).toBeLessThanOrEqual(0.95);
+  expect(retryTimeout).toBe(1);
+});
+
+it('passes the time left before the deadline to the first wait after a slow launch', async ({
+  onTestFinished: cleanup,
+}) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+
+  cleanup(() => {
+    vi.useRealTimers();
+  });
+
+  const { root } = await setup(cleanup);
+  const hc = startFake();
+  const firstWait = Promise.withResolvers<undefined>();
+  let firstTimeout: number | undefined;
+
+  await recordSession(root);
+
+  const exec: typeof hc.exec = async (command, commandArguments, options) => {
+    if (command === 'hc' && commandArguments[0] === 'run') {
+      const result = await hc.exec(command, commandArguments, options);
+      const { records } = await readAskRecords(root);
+      const record = records[0];
+
+      if (record?.route !== 'hidden') {
+        throw new Error('The ask record is not hidden.');
+      }
+
+      vi.setSystemTime(record.deadline - 5_000);
+
+      return result;
+    }
+
+    if (command === 'hc' && commandArguments[0] === 'wait') {
+      const index = commandArguments.indexOf('--timeout');
+      const value = index === -1 ? undefined : commandArguments[index + 1];
+
+      firstTimeout = value === undefined ? undefined : Number(value);
+      firstWait.resolve(undefined);
+
+      return succeededResult(endedWait('t-ask', true));
+    }
+
+    return hc.exec(command, commandArguments, options);
+  };
+
+  const result = ask({ ...hc, exec }, root);
+
+  await firstWait.promise;
+
+  await expect(result).resolves.toMatchObject({
+    details: { status: 'needsOpen', reason: askEndedReason },
+  });
+
+  expect(firstTimeout).toBe(5);
+  expect(firstTimeout).toBeLessThan(askDeadlineSeconds);
+});
+
+it('settles as a timeout when the deadline passes during a retry delay', async ({
+  onTestFinished: cleanup,
+}) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+
+  cleanup(() => {
+    vi.useRealTimers();
+  });
+
+  const { root } = await setup(cleanup);
+  const hc = startFake();
+  const firstWait = Promise.withResolvers<undefined>();
+
+  await recordSession(root);
+
+  const exec: typeof hc.exec = async (command, commandArguments, options) => {
+    if (command === 'hc' && commandArguments[0] === 'wait') {
+      const { records } = await readAskRecords(root);
+      const record = records[0];
+
+      if (record?.route !== 'hidden') {
+        throw new Error('The ask record is not hidden.');
+      }
+
+      vi.setSystemTime(record.deadline - 50);
+      firstWait.resolve(undefined);
+
+      return succeededResult(endedWait('t-ask', true, 0, null, 'status'));
+    }
+
+    return hc.exec(command, commandArguments, options);
+  };
+
+  const result = ask({ ...hc, exec }, root);
+
+  await firstWait.promise;
+  await flushMicrotasks();
+
+  await vi.advanceTimersByTimeAsync(askRetryDelayMilliseconds);
+
+  await expect(result).resolves.toMatchObject({
+    details: {
+      status: 'needsOpen',
+      reason: 'The ask reached its deadline. Call architect open to talk to the architect.',
+    },
+  });
+
+  expect(await statuses(root)).toEqual(['timeout']);
+});
+
+it('fails the ask when the second wait is rejected', async ({ onTestFinished: cleanup }) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+
+  cleanup(() => {
+    vi.useRealTimers();
+  });
+
+  const { root } = await setup(cleanup);
+  const hc = startFake();
+  const secondWait = Promise.withResolvers<undefined>();
+  const waitFailure = new Error('The second wait failed.');
+  let waits = 0;
+
+  await recordSession(root);
+
+  const exec: typeof hc.exec = async (command, commandArguments, options) => {
+    if (command === 'hc' && commandArguments[0] === 'wait') {
+      waits += 1;
+
+      if (waits === 1) {
+        return succeededResult(endedWait('t-ask', true, 0, null, 'status'));
+      }
+
+      secondWait.resolve(undefined);
+
+      throw waitFailure;
+    }
+
+    return hc.exec(command, commandArguments, options);
+  };
+
+  const result = ask({ ...hc, exec }, root);
+
+  await vi.advanceTimersByTimeAsync(askRetryDelayMilliseconds);
+  await secondWait.promise;
+
+  await expect(result).resolves.toMatchObject({
+    details: { status: 'failed', reason: askFailedReason },
+  });
+
+  expect(waits).toBe(2);
+  expect(await statuses(root)).toEqual(['failed']);
+  expect((await details(root))[0]).toContain(waitFailure.message);
+  expect(await readLiveLockHolder(architectLockPath(root))).toBeUndefined();
 });
 
 it('settles a cancelled retry delay without starting another wait', async ({

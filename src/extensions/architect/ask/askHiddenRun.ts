@@ -32,10 +32,7 @@ type HiddenAskLaunchResult =
   | { kind: 'started'; started: HiddenAskRecord; terminal: string }
   | { kind: 'settled'; result: AskResult };
 
-type AskRetryDelayResult =
-  | { kind: 'ready' }
-  | { kind: 'timeout' }
-  | { kind: 'aborted'; error: unknown };
+type AskRetryDelayResult = { kind: 'ready' } | { kind: 'aborted'; error: unknown };
 
 export const askDeadlineSeconds = 900;
 
@@ -510,25 +507,16 @@ const settleEnded = async (
   return resultFromRecord(request.root, askId, changed?.record);
 };
 
-const askRetryDelay = async (
-  deadline: number,
-  signal: AbortSignal | undefined,
-): Promise<AskRetryDelayResult> => {
-  const millisecondsLeft = deadline - Date.now();
-
-  if (millisecondsLeft <= 0) {
-    return { kind: 'timeout' };
-  }
-
+const askRetryDelay = async (signal: AbortSignal | undefined): Promise<AskRetryDelayResult> => {
   const options = signal === undefined ? {} : { signal };
 
   try {
-    await sleep(Math.min(askRetryDelayMilliseconds, millisecondsLeft), undefined, options);
+    await sleep(askRetryDelayMilliseconds, undefined, options);
   } catch (error) {
     return { kind: 'aborted', error };
   }
 
-  return Date.now() < deadline ? { kind: 'ready' } : { kind: 'timeout' };
+  return { kind: 'ready' };
 };
 
 const askWaitResults = (
@@ -573,15 +561,7 @@ const askWaitResults = (
       return { done: false, value: result };
     }
 
-    const retry = await askRetryDelay(started.deadline, request.hc.signal);
-
-    if (retry.kind === 'timeout') {
-      finished = true;
-
-      const result = await settleTimeout(request, started, terminal, settle, options);
-
-      return { done: false, value: result };
-    }
+    const retry = await askRetryDelay(request.hc.signal);
 
     if (retry.kind === 'aborted') {
       finished = true;
@@ -599,9 +579,9 @@ const askWaitResults = (
       return { done: false, value: result };
     }
 
-    const millisecondsLeft = started.deadline - Date.now();
+    const deadlineStep = askWaitStep(undefined, Date.now(), started.deadline);
 
-    if (millisecondsLeft <= 0) {
+    if (deadlineStep.kind !== 'waitAgain') {
       finished = true;
 
       const result = await settleTimeout(request, started, terminal, settle, options);
@@ -610,9 +590,7 @@ const askWaitResults = (
     }
 
     try {
-      current = await wait(request.hc, terminal, {
-        timeout: millisecondsLeft / millisecondsPerSecond,
-      });
+      current = await wait(request.hc, terminal, { timeout: deadlineStep.secondsLeft });
 
       return { done: false, value: undefined };
     } catch (error) {
@@ -714,10 +692,16 @@ const runHiddenAsk = async (
   }
 
   const { started, terminal } = launched;
+  const firstStep = askWaitStep(undefined, Date.now(), started.deadline);
+
+  if (firstStep.kind !== 'waitAgain') {
+    return settleTimeout(request, started, terminal, settle, options);
+  }
+
   let waited: Awaited<ReturnType<typeof wait>>;
 
   try {
-    waited = await wait(request.hc, terminal, { timeout: askDeadlineSeconds });
+    waited = await wait(request.hc, terminal, { timeout: firstStep.secondsLeft });
   } catch (error) {
     return settleWaitFailure(request, started, fence, terminal, settle, error, options);
   }

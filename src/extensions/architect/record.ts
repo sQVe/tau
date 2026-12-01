@@ -578,3 +578,17 @@ export const readOpenLiveAsks = async (
       isOpenLiveAsk(record) && record.architectSessionId === architectSessionId,
   );
 };
+
+export const readLiveAskLeadTerminals = async (
+  root: string,
+  architectSessionId: string,
+): Promise<string[]> => {
+  const { records } = await readAskRecords(root);
+
+  return records
+    .filter(
+      (record): record is LiveAskRecord =>
+        record.route === 'live' && record.architectSessionId === architectSessionId,
+    )
+    .map((record) => record.leadTerminal);
+};
