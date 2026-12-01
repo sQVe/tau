@@ -51,6 +51,7 @@ export const pureModules = [
   'src/extensions/commit/fileRequests.ts',
   'src/extensions/commit/optionValue.ts',
   'src/extensions/commit/shellMode.ts',
+  'src/extensions/commit/stdinSources.ts',
   'src/extensions/commit/unresolvedWords.ts',
   'src/extensions/compaction/reminder.ts',
   'src/extensions/draftReview/reviewDecisions.ts',

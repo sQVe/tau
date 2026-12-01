@@ -12,14 +12,14 @@ import type {
 import { hasErrorCode, isMissingFile } from '../../errors.js';
 import { gitEnvironment } from '../../git.js';
 import { readTextWithinSync } from '../../record.js';
-import { parseShellCommands, quoteShellArgument } from '../../shell/shell.js';
+import { closingKeywords, parseShellCommands, quoteShellArgument } from '../../shell/shell.js';
 import type { ShellCommand } from '../../shell/shell.js';
-import { expandsAnywhere } from '../../shell/shellExpansion.js';
-import { streamsOf, targetOf, terminal } from '../../shell/shellStreams.js';
 import { splitEnvString } from '../../wrapperAnalysis/envSplitString.js';
 import { matchesOption, optionValue } from './optionValue.js';
 import { isOptionWord, shellMode } from './shellMode.js';
 import type { ShellMode } from './shellMode.js';
+import { stdinSourcesOf } from './stdinSources.js';
+import type { StdinPart, StdinProgram } from './stdinSources.js';
 import { blocksUnresolvedDecidingWord, commandName } from './unresolvedWords.js';
 import type { TextOrigin } from './unresolvedWords.js';
 
@@ -57,6 +57,7 @@ type InterpreterSources =
       readonly kind: 'sources';
       readonly files: string[];
       readonly code: string[];
+      readonly stdin: StdinPart[];
       readonly pathFirst?: boolean;
     }
   | { readonly kind: 'unreadable' };
@@ -120,6 +121,13 @@ type ShebangInterpreter =
   | { readonly kind: 'named'; readonly name: string }
   | { readonly kind: 'unnamed' }
   | { readonly kind: 'unreadable' };
+
+type StdinPartText =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'block' }
+  | { readonly kind: 'none' };
+
+type StdinContentPart = Exclude<StdinPart, { readonly kind: 'boundary' }>;
 
 export const commitGuardReason =
   'Blocked git commit via bash. Use the `commit` tool instead. To amend the last commit when it is not a merge or root commit, run `git reset --soft HEAD~1`, then call `commit` with the files of both changes. To fix up an older commit, call `commit` with the `fixup` field (kind `fixup`, `squash`, or `amend`) for the fix, then run `GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>`.';
@@ -891,33 +899,48 @@ const evalOperandCode = (words: string[]): string[] => {
   return operands.length === 0 ? [] : [operands.join(' ')];
 };
 
-// A shell reads its code from a file, from inline code, or from standard input. A heredoc on
-// standard input is shell code; a here-string is too. Standard input this guard leaves at the
-// terminal, closes, or opens for writing only carries no code. A pipeline that feeds standard input
-// is not modeled here, so `cat script.sh | bash` is not read by this guard.
+export const stdinProgramOf = (command: ShellCommand): StdinProgram | undefined => {
+  if (command.arguments.length === 0) {
+    return undefined;
+  }
+
+  const index = commandWordIndex(command.arguments);
+
+  if (index === undefined) {
+    return undefined;
+  }
+
+  const applet = appletWord(command.arguments, index);
+
+  if (applet === undefined) {
+    return undefined;
+  }
+
+  const name = commandName(applet.word);
+
+  if (closingKeywords.has(name)) {
+    return undefined;
+  }
+
+  return { name, operands: command.arguments.slice(applet.index + 1) };
+};
+
+// A shell reads its code from a file, inline code, or a piped standard input, so the stdin parts
+// stay one stream. A mode's named files and its code remain separate scripts.
 const inputSources = (
-  command: ShellCommand,
-  mode: Extract<ShellMode, { kind: 'stdin' }>,
+  commands: readonly ShellCommand[],
+  index: number,
+  mode: Extract<ShellMode, { kind: 'file' | 'stdin' }>,
 ): InterpreterSources => {
-  const stdin = targetOf(streamsOf(command, new Map([[0, terminal]])), 0);
+  const stdin = stdinSourcesOf(commands, index, stdinProgramOf);
 
-  if (stdin.kind === 'text') {
-    return { kind: 'sources', files: [], code: [...mode.codes, stdin.text] };
+  if (stdin.kind === 'unreadable') {
+    return stdin;
   }
 
-  const writeOnlyFile = stdin.kind === 'file' && stdin.access === 'writeOnly';
+  const files = mode.kind === 'file' ? mode.names : [];
 
-  if (stdin.kind === 'file' && !writeOnlyFile) {
-    // An expansion anywhere in the path can name any file, so the guard cannot read its content.
-    return expandsAnywhere(stdin.path)
-      ? { kind: 'unreadable' }
-      : { kind: 'sources', files: [stdin.path], code: mode.codes };
-  }
-
-  // A kind this guard does not name fails closed, so a new target kind cannot carry code unread.
-  const carriesNoCode = stdin.kind === 'terminal' || stdin.kind === 'closed' || writeOnlyFile;
-
-  return carriesNoCode ? { kind: 'sources', files: [], code: mode.codes } : { kind: 'unreadable' };
+  return { kind: 'sources', files, code: mode.codes, stdin: stdin.parts };
 };
 
 // The first operand after a command's options. `--` ends option scanning, so the word after it is
@@ -949,38 +972,38 @@ const firstOperandIndex = (words: string[], isOption: (word: string) => boolean)
 const sourceFileSources = (words: string[]): InterpreterSources => {
   const name = words[firstOperandIndex(words, isOptionWord)];
 
-  return { kind: 'sources', files: name === undefined ? [] : [name], code: [], pathFirst: true };
+  const files = name === undefined ? [] : [name];
+
+  return { kind: 'sources', files, code: [], stdin: [], pathFirst: true };
 };
 
-const modeSources = (command: ShellCommand, mode: ShellMode): InterpreterSources => {
+const modeSources = (
+  commands: readonly ShellCommand[],
+  index: number,
+  mode: ShellMode,
+): InterpreterSources => {
   if (mode.kind === 'unreadable') {
     return { kind: 'unreadable' };
   }
 
-  if (mode.kind === 'file') {
-    if (!mode.stdinMayBeCode) {
-      return { kind: 'sources', files: mode.names, code: mode.codes };
-    }
-
-    const input = inputSources(command, { kind: 'stdin', codes: mode.codes });
-
-    if (input.kind === 'unreadable') {
-      return input;
-    }
-
-    return { kind: 'sources', files: [...mode.names, ...input.files], code: input.code };
-  }
-
   if (mode.kind === 'inline') {
-    return { kind: 'sources', files: [], code: mode.codes };
+    return { kind: 'sources', files: [], code: mode.codes, stdin: [] };
   }
 
-  return inputSources(command, mode);
+  if (mode.kind === 'file' && !mode.stdinMayBeCode) {
+    return { kind: 'sources', files: mode.names, code: mode.codes, stdin: [] };
+  }
+
+  return inputSources(commands, index, mode);
 };
 
 // An interpreter runs a file or inline code only from the executable position, so data such as
 // `printf sh commit.sh` names no script.
-const interpreterSources = (command: ShellCommand): InterpreterSources => {
+const interpreterSources = (
+  commands: readonly ShellCommand[],
+  index: number,
+  command: ShellCommand,
+): InterpreterSources => {
   const scan = walkWrappers(command.arguments);
 
   if (scan.kind === 'unreadable') {
@@ -990,17 +1013,17 @@ const interpreterSources = (command: ShellCommand): InterpreterSources => {
   const { codes, commandIndex } = scan;
 
   if (codes.length > 0) {
-    return { kind: 'sources', files: [], code: codes };
+    return { kind: 'sources', files: [], code: codes, stdin: [] };
   }
 
   if (commandIndex === undefined) {
-    return { kind: 'sources', files: [], code: [] };
+    return { kind: 'sources', files: [], code: [], stdin: [] };
   }
 
   const shell = appletWord(command.arguments, commandIndex);
 
   if (shell === undefined) {
-    return { kind: 'sources', files: [], code: [] };
+    return { kind: 'sources', files: [], code: [], stdin: [] };
   }
 
   if (commandName(shell.word) === 'eval') {
@@ -1008,11 +1031,12 @@ const interpreterSources = (command: ShellCommand): InterpreterSources => {
       kind: 'sources',
       files: [],
       code: evalOperandCode(command.arguments.slice(shell.index + 1)),
+      stdin: [],
     };
   }
 
   if (!isInterpreter(shell.word)) {
-    return { kind: 'sources', files: [], code: [] };
+    return { kind: 'sources', files: [], code: [], stdin: [] };
   }
 
   if (searchesPathFirst(shell.word)) {
@@ -1021,7 +1045,7 @@ const interpreterSources = (command: ShellCommand): InterpreterSources => {
 
   const mode = shellMode(command.arguments.slice(shell.index + 1));
 
-  return modeSources(command, mode);
+  return modeSources(commands, index, mode);
 };
 
 // A bare word resolves through `PATH`, so only a word with a path separator names a local file.
@@ -1266,6 +1290,92 @@ const inspectNamedScript = (
   return false;
 };
 
+// A `cat` operand the shell cannot open adds nothing, because `cat` skips it. A file the guard cannot
+// read blocks, like a named script.
+const stdinPartText = (
+  part: StdinContentPart,
+  directory: string,
+  pathDirectories: string[],
+  state: GuardState,
+): StdinPartText => {
+  if (part.kind === 'text') {
+    return { kind: 'text', text: part.text };
+  }
+
+  const script: NamedScript = {
+    name: part.path,
+    checksShebang: false,
+    cwd: directory,
+    pathDirectories,
+    pathFirst: false,
+  };
+
+  for (const [index, path] of candidatePaths(script).entries()) {
+    const facts = scriptFacts(path, state, index === 0);
+
+    if (facts.kind === 'missing') {
+      continue;
+    }
+
+    if (namedFileVerdict(facts, false) === 'block') {
+      return { kind: 'block' };
+    }
+
+    return facts.kind === 'text' ? { kind: 'text', text: facts.text } : { kind: 'none' };
+  }
+
+  return { kind: 'none' };
+};
+
+const stdinStreamBlocks = (
+  parts: readonly StdinPart[],
+  directory: string,
+  pathDirectories: string[],
+  state: GuardState,
+  inspect: (text: string) => boolean,
+): boolean => {
+  let texts: string[] = [];
+  let bytes = 0;
+
+  const segmentBlocks = (): boolean => {
+    const segment = texts.join('');
+
+    texts = [];
+
+    return segment !== '' && inspect(segment);
+  };
+
+  for (const part of parts) {
+    if (part.kind === 'boundary') {
+      if (segmentBlocks()) {
+        return true;
+      }
+
+      continue;
+    }
+
+    const text = stdinPartText(part, directory, pathDirectories, state);
+
+    if (text.kind === 'block') {
+      return true;
+    }
+
+    if (text.kind === 'none') {
+      continue;
+    }
+
+    bytes += Buffer.byteLength(text.text);
+
+    if (bytes > maximumScriptBytes) {
+      return true;
+    }
+
+    texts.push(text.text);
+  }
+
+  return segmentBlocks();
+};
+
 // A command at a depth resolves against that depth's directory; a shallower command discards the
 // deeper entries a subshell left behind.
 const directoryFor = (directories: string[], depth: number): string => {
@@ -1454,10 +1564,10 @@ const createsCommit = (
   const stacks = new Map<string, string[]>();
   const bases = new Map<string, string>();
 
-  for (const command of commands) {
+  for (const [index, command] of commands.entries()) {
     const stack = directoryStack(stacks, command.scope, cwd, bases);
     const directory = directoryFor(stack, command.depth);
-    const sources = interpreterSources(command);
+    const sources = interpreterSources(commands, index, command);
 
     if (sources.kind === 'unreadable') {
       return true;
@@ -1480,6 +1590,18 @@ const createsCommit = (
       );
 
     if (scripts.some(blocks)) {
+      return true;
+    }
+
+    const streamBlocks = stdinStreamBlocks(
+      sources.stdin,
+      directory,
+      pathDirectories,
+      state,
+      (text) => inspect(directory, text, pathDirectories, { kind: 'shellCode' }),
+    );
+
+    if (streamBlocks) {
       return true;
     }
 
