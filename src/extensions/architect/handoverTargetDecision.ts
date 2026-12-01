@@ -2,12 +2,40 @@ import type { ToolCallEvent } from '@earendil-works/pi-coding-agent';
 
 import { isRecord } from '../../schema/schema.js';
 
-interface HandoverTargetFacts {
+export type AskLeadRead =
+  | { kind: 'skipped' }
+  | { kind: 'leads'; terminals: readonly string[] }
+  | { kind: 'failed'; reason: string };
+
+interface HandoverTarget {
   target: string | undefined;
-  final: boolean;
   leadTerminal: string | null | undefined;
-  askLeadTerminals: readonly string[];
 }
+
+interface HandoverSendFacts extends HandoverTarget {
+  final: boolean;
+}
+
+interface HandoverTargetFacts extends HandoverSendFacts {
+  askLeads: AskLeadRead;
+}
+
+interface WrongTarget {
+  target: string;
+  leadTerminal: string;
+}
+
+const wrongTarget = ({ target, leadTerminal }: HandoverTarget): WrongTarget | undefined => {
+  if (target === undefined || leadTerminal === null || leadTerminal === undefined) {
+    return undefined;
+  }
+
+  if (leadTerminal === '' || target === leadTerminal) {
+    return undefined;
+  }
+
+  return { target, leadTerminal };
+};
 
 export const handoverSendTarget = (event: ToolCallEvent): string | undefined => {
   if (event.toolName !== 'handover' || !isRecord(event.input)) {
@@ -26,28 +54,35 @@ export const handoverSendTarget = (event: ToolCallEvent): string | undefined => 
 export const handoverSendFinal = (event: ToolCallEvent): boolean =>
   event.toolName === 'handover' && isRecord(event.input) && event.input.final === true;
 
+export const handoverNeedsAskLeads = (facts: HandoverSendFacts): boolean =>
+  !facts.final && wrongTarget(facts) !== undefined;
+
 export const handoverTargetRefusal = ({
   target,
   final,
   leadTerminal,
-  askLeadTerminals,
+  askLeads,
 }: HandoverTargetFacts): string | undefined => {
-  if (target === undefined || leadTerminal === null || leadTerminal === undefined) {
+  const scope = wrongTarget({ target, leadTerminal });
+
+  if (scope === undefined) {
     return undefined;
   }
 
-  if (leadTerminal === '' || target === leadTerminal) {
+  if (!final && askLeads.kind === 'failed') {
+    return `Blocked handover send to ${scope.target}. The lead terminals of live asks could not be read: ${askLeads.reason}. Send the handover to the lead terminal ${scope.leadTerminal}, or retry.`;
+  }
+
+  const askLeadTerminals = askLeads.kind === 'leads' ? askLeads.terminals : [];
+
+  if (!final && askLeadTerminals.includes(scope.target)) {
     return undefined;
   }
 
-  if (!final && askLeadTerminals.includes(target)) {
-    return undefined;
-  }
-
-  const askLeads =
+  const askLeadsHint =
     final || askLeadTerminals.length === 0
       ? ''
       : ` or to the lead of a live ask: ${askLeadTerminals.join(', ')}`;
 
-  return `Blocked handover send to ${target}. Send the handover to the lead terminal ${leadTerminal}${askLeads}.`;
+  return `Blocked handover send to ${scope.target}. Send the handover to the lead terminal ${scope.leadTerminal}${askLeadsHint}.`;
 };

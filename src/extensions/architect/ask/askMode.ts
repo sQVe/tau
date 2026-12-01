@@ -54,7 +54,7 @@ export const registerAskMode = (
       target,
       final: handoverSendFinal(event),
       leadTerminal: record?.leadTerminal,
-      askLeadTerminals: [],
+      askLeads: { kind: 'skipped' },
     });
 
     return refusal === undefined ? undefined : { block: true, reason: refusal };

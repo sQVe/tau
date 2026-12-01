@@ -470,6 +470,18 @@ it('the registered lead tool runs a lead action', async ({ onTestFinished }) => 
   expect(result.details).toMatchObject({ action: 'ask', status: 'needsOpen' });
 });
 
+const breakAskRecordDirectory = async (
+  cleanup: typeof onTestFinished,
+  root: string,
+): Promise<void> => {
+  await mkdir(join(root, '.tau', 'lead'), { recursive: true });
+  await writeFile(join(root, '.tau', 'lead', 'ask'), 'not a directory');
+
+  cleanup(async () => {
+    await rm(join(root, '.tau', 'lead', 'ask'), { force: true });
+  });
+};
+
 it('a non-final tool call is not blocked by a broken ask folder', async ({ onTestFinished }) => {
   vi.stubEnv('HC_TERMINAL_ID', 't-architect');
 
@@ -483,14 +495,59 @@ it('a non-final tool call is not blocked by a broken ask folder', async ({ onTes
     await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
   });
 
-  await mkdir(join(root, '.tau', 'lead'), { recursive: true });
-  await writeFile(join(root, '.tau', 'lead', 'ask'), 'not a directory');
-
-  onTestFinished(async () => {
-    await rm(join(root, '.tau', 'lead', 'ask'), { force: true });
-  });
+  await breakAskRecordDirectory(onTestFinished, root);
 
   await expect(
     callHandover(fake, { action: 'send', terminal: 't-lead' }, context),
   ).resolves.toEqual([undefined]);
+});
+
+it('refuses a final handover to another terminal without reading the ask records', async ({
+  onTestFinished,
+}) => {
+  const { root, fake, context } = await startRegisteredArchitect(onTestFinished);
+
+  onTestFinished(async () => {
+    await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
+  });
+
+  await breakAskRecordDirectory(onTestFinished, root);
+
+  const [blocked] = await callHandover(
+    fake,
+    { action: 'send', terminal: 't-other', file: 'note.md', final: true },
+    context,
+  );
+
+  expect(blocked).toMatchObject({ block: true });
+
+  const reason = (blocked as { reason: string }).reason;
+
+  expect(reason).toContain('t-other');
+  expect(reason).toContain('t-lead');
+});
+
+it('refuses a non-final handover to an unknown terminal when the ask records cannot be read', async ({
+  onTestFinished,
+}) => {
+  const { root, fake, context } = await startRegisteredArchitect(onTestFinished);
+
+  onTestFinished(async () => {
+    await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
+  });
+
+  await breakAskRecordDirectory(onTestFinished, root);
+
+  const [blocked] = await callHandover(
+    fake,
+    { action: 'send', terminal: 't-other', file: 'note.md' },
+    context,
+  );
+
+  expect(blocked).toMatchObject({ block: true });
+
+  const reason = (blocked as { reason: string }).reason;
+
+  expect(reason).toContain('t-lead');
+  expect(reason).toContain('ENOTDIR');
 });
