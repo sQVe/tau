@@ -34,7 +34,7 @@ and opens nothing. So every later step of a piece of work is a message to the se
 holds its context, and the number of sessions no longer grows with the number of steps.
 
 A claim whose holder is gone is taken over. Process IDs are reused, so a holder counts as live only
-while its terminal still runs Pi in that checkout.
+while its terminal still runs Pi in that checkout, in the foreground or suspended.
 
 ## Consequences
 

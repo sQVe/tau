@@ -15,6 +15,9 @@ import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
 type Cleanup = TestContext['onTestFinished'];
 
+// These tests start real Pi sessions and holder processes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 const claimPath = (root: string): string => join(root, '.tau', 'manager', 'claim');
 
 const agentDirectoryOf = (root: string): string => {
@@ -182,6 +185,27 @@ it('exits when the claim cannot be taken', async ({ onTestFinished }) => {
   const root = await createTemporaryRepository(onTestFinished);
 
   writeFileSync(join(root, '.tau'), 'a file where the folder belongs');
+
+  const started = await startClaimSession(onTestFinished, {
+    cwd: root,
+    agentDirectory: agentDirectoryOf(root),
+  });
+
+  await vi.waitFor(() => {
+    expect(started.shutdowns).toEqual(['shutdown']);
+  });
+
+  expect(started.laterCalls).toEqual([]);
+  expect(started.notices).toHaveLength(1);
+  expect(started.notices[0]?.type).toBe('error');
+  expect(started.notices[0]?.message).toContain(`Manager claim failed for ${root}:`);
+  expect(started.notices[0]?.message).toContain('This Pi exits.');
+});
+
+it('exits when the checkout Git config is malformed', async ({ onTestFinished }) => {
+  const root = await createTemporaryRepository(onTestFinished);
+
+  writeFileSync(join(root, '.git', 'config'), 'bad config\n');
 
   const started = await startClaimSession(onTestFinished, {
     cwd: root,

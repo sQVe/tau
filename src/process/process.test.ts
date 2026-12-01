@@ -4,7 +4,13 @@ import { promisify } from 'node:util';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { groupState, processState, signalGroup, stopGroup } from './process.js';
+import {
+  groupState,
+  processState,
+  readHolderProcessState,
+  signalGroup,
+  stopGroup,
+} from './process.js';
 
 vi.mock(import('node:child_process'), async (importOriginal) => {
   const original = await importOriginal();
@@ -39,6 +45,56 @@ const failProbeWith = (code: string): void => {
     throw Object.assign(new Error(code), { code });
   });
 };
+
+it('reads a stopped holder state from ps', async () => {
+  const read = vi.mocked(promisify(execFile)).mockResolvedValue({ stdout: 'T+\n', stderr: '' });
+
+  await expect(readHolderProcessState(101)).resolves.toBe('stopped');
+
+  expect(read).toHaveBeenCalledWith(
+    'ps',
+    ['-o', 'stat=', '-p', '101'],
+    expect.objectContaining({ killSignal: 'SIGKILL' }),
+  );
+});
+
+it('reads a gone holder process as not stopped', async () => {
+  vi.mocked(promisify(execFile)).mockRejectedValue(
+    Object.assign(new Error('ps found no process'), { code: 1 }),
+  );
+
+  await expect(readHolderProcessState(101)).resolves.toBe('not-stopped');
+});
+
+it('reports a failed holder state read', async () => {
+  vi.mocked(promisify(execFile)).mockRejectedValue(
+    Object.assign(new Error('ps failed'), { code: 128, stderr: 'ps: illegal option' }),
+  );
+
+  await expect(readHolderProcessState(101)).rejects.toThrow('ps failed');
+});
+
+it('reads a stopped child process state from ps', async () => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const { pid } = child;
+
+  if (pid === undefined) {
+    throw new Error('The test could not start a child process.');
+  }
+
+  try {
+    process.kill(pid, 'SIGSTOP');
+
+    await vi.waitFor(
+      async () => {
+        expect(await readHolderProcessState(pid)).toBe('stopped');
+      },
+      { timeout: 5000 },
+    );
+  } finally {
+    child.kill('SIGKILL');
+  }
+});
 
 it('counts the current process as running', () => {
   expect(processState(process.pid)).toBe('running');

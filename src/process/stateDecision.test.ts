@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 
-import { groupHasRunningMember, groupStateFromTable, stateFromProbe } from './stateDecision.js';
+import {
+  groupHasRunningMember,
+  groupStateFromTable,
+  holderProcessState,
+  stateFromProbe,
+} from './stateDecision.js';
 
 it.each([
   { name: 'a running member', output: ' 100 S\n 200 Ss\n', expected: true },
@@ -23,6 +28,18 @@ it.each([
   { name: 'another error', code: 'EINVAL', expected: 'unknown' },
 ])('maps $name to $expected', ({ code, expected }) => {
   expect(stateFromProbe(code)).toBe(expected);
+});
+
+it.each([
+  { name: 'a stopped process', state: 'T\n', expected: 'stopped' },
+  { name: 'a stopped process with a foreground marker', state: 'T+\n', expected: 'stopped' },
+  { name: 'a stopped process with padding', state: '  T  \n', expected: 'stopped' },
+  { name: 'a sleeping process', state: 'S\n', expected: 'not-stopped' },
+  { name: 'a traced process', state: 't\n', expected: 'not-stopped' },
+  { name: 'a zombie', state: 'Z\n', expected: 'not-stopped' },
+  { name: 'an empty read', state: '', expected: 'not-stopped' },
+])('reads $name as $expected', ({ state, expected }) => {
+  expect(holderProcessState(state)).toBe(expected);
 });
 
 it.each([

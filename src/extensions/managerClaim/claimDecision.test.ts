@@ -5,6 +5,7 @@ import {
   decideClaimShutdown,
   decideClaimStart,
   decideRefusedHolder,
+  decideRefusedStart,
   isClaimEligible,
 } from './claimDecision.js';
 import type {
@@ -12,10 +13,23 @@ import type {
   ClaimShutdownPlan,
   ClaimStartFacts,
   ClaimStartPlan,
+  HolderProcessFact,
   HolderTerminalFact,
   RefusedHolderPlan,
+  RefusedStartPlan,
   StartReason,
 } from './claimDecision.js';
+
+type CrossedRow =
+  | { reason: StartReason; situation: string; kind: 'held'; expected: ClaimStartPlan['kind'] }
+  | {
+      reason: StartReason;
+      situation: string;
+      kind: 'refused';
+      terminal: HolderTerminalFact;
+      holderProcess: HolderProcessFact;
+      expected: RefusedStartPlan;
+    };
 
 const eligibilityTable: { name: string; role: string; mode: string; expected: boolean }[] = [
   { name: 'a lead in tui', role: 'lead', mode: 'tui', expected: true },
@@ -65,45 +79,143 @@ it.for(startTable)('decides a claim start: $name', ({ facts, expected }) => {
 const holderTable: {
   name: string;
   terminal: HolderTerminalFact;
+  holderProcess: HolderProcessFact;
   expected: RefusedHolderPlan;
 }[] = [
   {
     name: 'live Pi in the checkout',
     terminal: { kind: 'read', runsPi: true, sameCheckout: true },
+    holderProcess: 'not-stopped',
     expected: 'refuse',
   },
   {
     name: 'no terminal',
     terminal: { kind: 'none' },
+    holderProcess: 'not-stopped',
     expected: 'refuse',
   },
   {
     name: 'not Pi',
     terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+    holderProcess: 'not-stopped',
     expected: 'take-over',
   },
   {
     name: 'Pi in another checkout',
     terminal: { kind: 'read', runsPi: true, sameCheckout: false },
+    holderProcess: 'not-stopped',
     expected: 'take-over',
   },
   {
     name: 'gone',
     terminal: { kind: 'read', runsPi: false, sameCheckout: false },
+    holderProcess: 'not-stopped',
     expected: 'take-over',
   },
 ];
 
-it.for(holderTable)('decides a refused holder: $name', ({ terminal, expected }) => {
-  expect(decideRefusedHolder(terminal)).toBe(expected);
+it.for(holderTable)('decides a refused holder: $name', ({ terminal, holderProcess, expected }) => {
+  expect(decideRefusedHolder(terminal, holderProcess)).toBe(expected);
 });
 
 const startReasons: StartReason[] = ['startup', 'reload', 'new', 'resume', 'fork'];
 
-const isNewSession = (reason: StartReason): boolean => reason === 'startup' || reason === 'resume';
+const responseOf: Record<StartReason, ClaimResponse> = {
+  startup: 'exit',
+  resume: 'exit',
+  reload: 'warn',
+  new: 'warn',
+  fork: 'warn',
+};
+
+const crossedTable: CrossedRow[] = startReasons.flatMap((reason) => {
+  const response = responseOf[reason];
+  const failure: RefusedStartPlan = response === 'exit' ? 'exit-failed' : 'warn-failed';
+
+  return [
+    { reason, situation: 'a held claim', kind: 'held', expected: 'keep' },
+    {
+      reason,
+      situation: 'a live holder',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: true, sameCheckout: true },
+      holderProcess: 'not-stopped',
+      expected: response,
+    },
+    {
+      reason,
+      situation: 'a stopped holder',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+      holderProcess: 'stopped',
+      expected: response,
+    },
+    {
+      reason,
+      situation: 'a stopped holder whose terminal still runs Pi',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: true, sameCheckout: true },
+      holderProcess: 'stopped',
+      expected: response,
+    },
+    {
+      reason,
+      situation: 'a dead holder',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: false, sameCheckout: false },
+      holderProcess: 'not-stopped',
+      expected: 'take-over',
+    },
+    {
+      reason,
+      situation: 'a non-Pi holder',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+      holderProcess: 'not-stopped',
+      expected: 'take-over',
+    },
+    {
+      reason,
+      situation: 'a holder without a terminal',
+      kind: 'refused',
+      terminal: { kind: 'none' },
+      holderProcess: 'not-stopped',
+      expected: response,
+    },
+    {
+      reason,
+      situation: 'a failed holder terminal read',
+      kind: 'refused',
+      terminal: { kind: 'read-failed' },
+      holderProcess: 'not-stopped',
+      expected: failure,
+    },
+    {
+      reason,
+      situation: 'a failed holder process read',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+      holderProcess: 'read-failed',
+      expected: failure,
+    },
+  ];
+});
+
+it.for(crossedTable)('decides a start on $reason with $situation', (row) => {
+  const outcome =
+    row.kind === 'held'
+      ? decideClaimStart({ root: '/repo', heldRoot: '/repo' }).kind
+      : decideRefusedStart({
+          reason: row.reason,
+          terminal: row.terminal,
+          holderProcess: row.holderProcess,
+        });
+
+  expect(outcome).toBe(row.expected);
+});
 
 const responseTable: { reason: StartReason; expected: ClaimResponse }[] = startReasons.map(
-  (reason) => ({ reason, expected: isNewSession(reason) ? 'exit' : 'warn' }),
+  (reason) => ({ reason, expected: responseOf[reason] }),
 );
 
 it.for(responseTable)('decides a claim response on $reason', ({ reason, expected }) => {

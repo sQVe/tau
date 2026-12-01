@@ -27,6 +27,9 @@ interface ManagerClaimState {
   held: HeldManagerClaim | undefined;
 }
 
+// These tests start real hc terminals, Pi sessions, and holder processes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 const onLinux = process.platform === 'linux';
 
 const stateKey = Symbol.for('tau.managerClaim.held');
@@ -135,7 +138,6 @@ it.skipIf(!onLinux)(
 
     claimState().held = held;
   },
-  60_000,
 );
 
 const takeoverCases: {
@@ -154,7 +156,6 @@ const takeoverCases: {
 
 it.skipIf(!onLinux).for(takeoverCases)(
   'takes over $name',
-  { timeout: 60_000 },
   async ({ retire }, { onTestFinished }) => {
     const hc = await startHcSession(onTestFinished);
     const root = await createTemporaryRepository(onTestFinished);

@@ -3,10 +3,10 @@ import type { ChildProcess } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-import { groupStateFromTable, stateFromProbe } from './stateDecision.ts';
-import type { ProcessState } from './stateDecision.ts';
+import { groupStateFromTable, holderProcessState, stateFromProbe } from './stateDecision.ts';
+import type { HolderProcessState, ProcessState } from './stateDecision.ts';
 
-export type { ProcessState } from './stateDecision.ts';
+export type { HolderProcessState, ProcessState } from './stateDecision.ts';
 
 interface GroupCommandOptions {
   cwd: string;
@@ -306,3 +306,29 @@ export const execInGroup: GroupExec = async (command, commandArguments, options)
     truncated: output.truncated,
   };
 };
+
+const isMissingProcess = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return false;
+  }
+
+  return error.code === 1;
+};
+
+const readStateLine = async (processId: number): Promise<string> => {
+  const read = promisify(execFile)('ps', ['-o', 'stat=', '-p', String(processId)], {
+    killSignal: 'SIGKILL',
+    timeout: processTableTimeoutMilliseconds,
+  }).then(({ stdout }) => stdout);
+
+  return read.catch((error: unknown) => {
+    if (isMissingProcess(error)) {
+      return '';
+    }
+
+    throw error;
+  });
+};
+
+export const readHolderProcessState = async (processId: number): Promise<HolderProcessState> =>
+  holderProcessState(await readStateLine(processId));

@@ -11,6 +11,7 @@ import { isGitRepository } from '../../git.js';
 import { currentTerminalAddress, readForeground } from '../../hc/hc.js';
 import type { HcForeground } from '../../hc/hc.js';
 import { piArgv } from '../../piStart/piStart.js';
+import { readHolderProcessState } from '../../process/process.js';
 import { currentRole } from '../../role/role.js';
 import { isRecord } from '../../schema/schema.js';
 import { describeSessionHolder, exitAfterRefusal } from '../../sessionLock/sessionLock.js';
@@ -19,10 +20,16 @@ import {
   decideClaimResponse,
   decideClaimShutdown,
   decideClaimStart,
-  decideRefusedHolder,
+  decideRefusedStart,
+  holderTerminalIsLive,
   isClaimEligible,
 } from './claimDecision.js';
-import type { ClaimResponse, HolderTerminalFact, StartReason } from './claimDecision.js';
+import type {
+  ClaimResponse,
+  HolderProcessFact,
+  HolderTerminalFact,
+  StartReason,
+} from './claimDecision.js';
 
 interface HeldManagerClaim {
   root: string;
@@ -37,6 +44,7 @@ interface ClaimLockRequest {
   root: string;
   lockPath: string;
   terminal: string | undefined;
+  reason: StartReason;
   exec: Exec;
 }
 
@@ -51,9 +59,15 @@ type ClaimAttemptResult =
   | { kind: 'refused'; holder: LiveLockHolder | undefined }
   | { kind: 'failed'; error: unknown };
 
-type HolderTerminalRead =
-  | { kind: 'fact'; fact: HolderTerminalFact }
-  | { kind: 'read-failed'; error: unknown };
+interface HolderTerminalRead {
+  fact: HolderTerminalFact;
+  error: unknown;
+}
+
+interface HolderProcessRead {
+  fact: HolderProcessFact;
+  error: unknown;
+}
 
 const claimAttemptLimit = 3;
 
@@ -103,7 +117,7 @@ const classifyHolderTerminal = async (
   const address = holder?.terminal;
 
   if (address === undefined) {
-    return { kind: 'fact', fact: { kind: 'none' } };
+    return { fact: { kind: 'none' }, error: undefined };
   }
 
   let foreground: HcForeground | undefined;
@@ -111,17 +125,35 @@ const classifyHolderTerminal = async (
   try {
     foreground = await readForeground({ exec, cwd: root }, address, { timeout: 5000 });
   } catch (error) {
-    return { kind: 'read-failed', error };
+    return { fact: { kind: 'read-failed' }, error };
   }
 
   if (foreground === undefined) {
-    return { kind: 'fact', fact: { kind: 'read', runsPi: false, sameCheckout: false } };
+    return { fact: { kind: 'read', runsPi: false, sameCheckout: false }, error: undefined };
   }
 
   const runsPi = piArgv(foreground.argv) !== undefined;
   const sameCheckout = (await claimRoot(foreground.cwd)) === root;
 
-  return { kind: 'fact', fact: { kind: 'read', runsPi, sameCheckout } };
+  return { fact: { kind: 'read', runsPi, sameCheckout }, error: undefined };
+};
+
+const readHolderProcess = async (
+  terminal: HolderTerminalFact,
+  holder: LiveLockHolder | undefined,
+): Promise<HolderProcessRead> => {
+  const readsState =
+    terminal.kind === 'read' && !holderTerminalIsLive(terminal) && holder !== undefined;
+
+  if (!readsState) {
+    return { fact: 'not-stopped', error: undefined };
+  }
+
+  try {
+    return { fact: await readHolderProcessState(holder.pid), error: undefined };
+  } catch (error) {
+    return { fact: 'read-failed', error };
+  }
 };
 
 const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptResult> => {
@@ -151,13 +183,20 @@ const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptR
   }
 
   const terminal = await classifyHolderTerminal(request.exec, request.root, acquired.holder);
+  const holderProcess = await readHolderProcess(terminal.fact, acquired.holder);
 
-  if (terminal.kind === 'read-failed') {
-    return { kind: 'failed', error: terminal.error };
+  const plan = decideRefusedStart({
+    reason: request.reason,
+    terminal: terminal.fact,
+    holderProcess: holderProcess.fact,
+  });
+
+  if (plan === 'take-over') {
+    return attemptManagerClaim({ ...retried, adopt: acquired.holder?.token });
   }
 
-  if (decideRefusedHolder(terminal.fact) === 'take-over') {
-    return attemptManagerClaim({ ...retried, adopt: acquired.holder?.token });
+  if (plan === 'exit-failed' || plan === 'warn-failed') {
+    return { kind: 'failed', error: terminal.error ?? holderProcess.error };
   }
 
   return { kind: 'refused', holder: acquired.holder };
@@ -166,10 +205,11 @@ const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptR
 const takeManagerClaim = (
   root: string,
   lockPath: string,
+  reason: StartReason,
   exec: Exec,
 ): Promise<ClaimAttemptResult> =>
   attemptManagerClaim({
-    request: { root, lockPath, terminal: currentTerminalAddress(), exec },
+    request: { root, lockPath, terminal: currentTerminalAddress(), reason, exec },
     attempt: 0,
     adopt: undefined,
   });
@@ -259,7 +299,7 @@ export const claimManagerOnStart = async (
 
   try {
     const directory = await ensureTauDirectory(plan.root, 'manager');
-    const attempt = await takeManagerClaim(plan.root, join(directory, 'claim'), exec);
+    const attempt = await takeManagerClaim(plan.root, join(directory, 'claim'), event.reason, exec);
 
     if (attempt.kind === 'held') {
       state.held = { root: plan.root, release: attempt.release };
