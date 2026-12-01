@@ -3,12 +3,15 @@ import { expect, it } from 'vitest';
 import type { ArchitectOwner } from '../record.js';
 import {
   askDeadlineAction,
+  askEndedDetail,
+  askEndedFailureDetail,
+  askEndOutcome,
   askRecordOutcome,
   askRoute,
   askTransition,
   staleAskRepair,
 } from './askDecision.js';
-import type { AskRouteFacts } from './askDecision.js';
+import type { AskEndFacts, AskRouteFacts } from './askDecision.js';
 
 it.each([
   {
@@ -334,4 +337,44 @@ it.each([
   { name: 'a failed ask is final', current: 'failed', expected: 'refused' },
 ] as const)('ask transition: $name', ({ current, expected }) => {
   expect(askTransition(current)).toBe(expected);
+});
+
+it.each<{ name: string; facts: AskEndFacts; expected: { failed: boolean; detail: string } }>([
+  {
+    name: 'an exit with code 0 is a clean end',
+    facts: { kind: 'exited', exitCode: 0, exitSignal: null },
+    expected: { failed: false, detail: askEndedDetail },
+  },
+  {
+    name: 'an exit without a code or signal is a clean end',
+    facts: { kind: 'exited', exitCode: null, exitSignal: null },
+    expected: { failed: false, detail: askEndedDetail },
+  },
+  {
+    name: 'an exit with a non-zero code is a failure',
+    facts: { kind: 'exited', exitCode: 1, exitSignal: null },
+    expected: { failed: true, detail: askEndedFailureDetail },
+  },
+  {
+    name: 'an exit by a signal is a failure',
+    facts: { kind: 'exited', exitCode: null, exitSignal: 9 },
+    expected: { failed: true, detail: askEndedFailureDetail },
+  },
+  {
+    name: 'an exit by a signal with code 0 is a failure',
+    facts: { kind: 'exited', exitCode: 0, exitSignal: 15 },
+    expected: { failed: true, detail: askEndedFailureDetail },
+  },
+  {
+    name: 'a settled run that was not aborted is a clean end',
+    facts: { kind: 'settled', aborted: false },
+    expected: { failed: false, detail: askEndedDetail },
+  },
+  {
+    name: 'an aborted settled run is a failure',
+    facts: { kind: 'settled', aborted: true },
+    expected: { failed: true, detail: askEndedFailureDetail },
+  },
+])('ask end: $name', ({ facts, expected }) => {
+  expect(askEndOutcome(facts)).toEqual(expected);
 });

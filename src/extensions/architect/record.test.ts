@@ -23,6 +23,7 @@ import {
   readGateRecord,
   changeAskRecord,
   isOpenLiveAsk,
+  readLiveAskLeadTerminals,
   readOpenLiveAsks,
   writeArchitectRecord,
   writeAskRecord,
@@ -789,6 +790,74 @@ it('lists open live asks beside a malformed file', async () => {
   expect((await readOpenLiveAsks(root, 'session-architect')).map((record) => record.askId)).toEqual(
     [liveIds.queued],
   );
+
+  expect(await snapshotDirectory(askRecordDirectory(root))).toEqual(before);
+});
+
+it('lists the lead terminals of live asks for one architect session in every status', async () => {
+  const root = await createTemporaryRepository(onTestFinished);
+
+  await writeAskRecord(root, {
+    ...liveAsk('closed', '2026-11-17T10:00:00.000Z', 'answered'),
+    leadTerminal: 't-closed',
+  });
+
+  await writeAskRecord(root, {
+    ...liveAsk('queued', '2026-11-17T10:00:02.000Z', 'queued'),
+    leadTerminal: 't-queued',
+  });
+
+  await writeAskRecord(root, {
+    ...liveAsk('other', '2026-11-17T10:00:01.000Z', 'queued', 'other'),
+    leadTerminal: 't-other',
+  });
+
+  await writeAskRecord(root, {
+    ...liveAsk('sending', '2026-11-17T10:00:01.000Z', 'sending'),
+    leadTerminal: 't-sending',
+  });
+
+  await writeAskRecord(root, {
+    ...liveAsk('unknown', '2026-11-17T10:00:03.000Z', 'unknown'),
+    leadTerminal: 't-unknown',
+  });
+
+  await writeAskRecord(root, {
+    ...liveAsk('failed', '2026-11-17T10:00:04.000Z', 'failed'),
+    leadTerminal: 't-failed',
+  });
+
+  await writeAskRecord(root, askRecordHidden);
+
+  const before = await snapshotDirectory(askRecordDirectory(root));
+
+  expect(await readLiveAskLeadTerminals(root, 'session-architect')).toEqual([
+    't-closed',
+    't-sending',
+    't-queued',
+    't-unknown',
+    't-failed',
+  ]);
+
+  expect(await snapshotDirectory(askRecordDirectory(root))).toEqual(before);
+});
+
+it('lists no live ask lead terminals before the directory exists', async () => {
+  const root = await createTemporaryRepository(onTestFinished);
+
+  expect(await readLiveAskLeadTerminals(root, 'session-architect')).toEqual([]);
+  expect(existsSync(askRecordDirectory(root))).toBe(false);
+});
+
+it('lists live ask lead terminals beside a malformed file', async () => {
+  const root = await createTemporaryRepository(onTestFinished);
+
+  await writeAskRecord(root, liveAsk('queued', '2026-11-17T10:00:02.000Z', 'queued'));
+  await writeFile(join(askRecordDirectory(root), 'malformed.json'), '{"version":2');
+
+  const before = await snapshotDirectory(askRecordDirectory(root));
+
+  expect(await readLiveAskLeadTerminals(root, 'session-architect')).toEqual(['t-lead']);
 
   expect(await snapshotDirectory(askRecordDirectory(root))).toEqual(before);
 });
