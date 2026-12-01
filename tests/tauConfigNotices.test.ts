@@ -16,8 +16,10 @@ it('forgets config notices in the first session_start handler after the session 
   const notify = vi.fn<ConfigWarnings['notify']>();
   const ui: ConfigWarnings = { notify };
   const context = { ui } as unknown as ExtensionContext;
-  // The session lock handler comes first, so a refused session runs no other handler.
-  const [, first] = fake.handlers.get('session_start') ?? [];
+  const starts = fake.handlers.get('session_start') ?? [];
+  // The session lock and manager claim handlers come first, so a refused session runs no other
+  // handler.
+  const reset = starts[2];
 
   const report = () => {
     notifyOnce(ui, '/agent/tau.json', 'bogusKey', 'unknown key', 'warning');
@@ -25,7 +27,7 @@ it('forgets config notices in the first session_start handler after the session 
 
   report();
   report();
-  await first?.({} as never, context);
+  await reset?.({} as never, context);
   report();
 
   expect(notify).toHaveBeenCalledTimes(2);

@@ -10,7 +10,11 @@ import { holdFileLock, readLiveLockHolder } from '../../fileLock/fileLock.js';
 import type { LiveLockHolder } from '../../fileLock/fileLock.js';
 import { currentTerminalAddress } from '../../hc/hc.js';
 import { isRecord } from '../../schema/schema.js';
-import { describeSessionHolder, sessionLockPath } from '../../sessionLock/sessionLock.js';
+import {
+  describeSessionHolder,
+  exitAfterRefusal,
+  sessionLockPath,
+} from '../../sessionLock/sessionLock.js';
 import { decideResume, decideShutdown, decideStart, needsResumeCheck } from './lockDecision.js';
 import type { ResumeHolderFact, StartFacts } from './lockDecision.js';
 
@@ -109,21 +113,6 @@ export const releaseSessionLock = async (reason: SessionShutdownEvent['reason'])
   if (decideShutdown(reason) === 'release') {
     await releaseHeld();
   }
-};
-
-const exitAfterRefusal = async (context: ExtensionContext, message: string): Promise<never> => {
-  context.ui.notify(message, 'error');
-
-  process.once('exit', () => {
-    process.stderr.write(`${message}\n`);
-  });
-
-  context.shutdown();
-
-  // Pi runs the remaining session_start handlers once this one settles, so it must not settle.
-  const never = Promise.withResolvers<never>();
-
-  return never.promise;
 };
 
 const warnLockFailure = (context: ExtensionContext, error: unknown): void => {

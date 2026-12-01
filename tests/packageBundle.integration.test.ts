@@ -309,17 +309,21 @@ it('loads the same registrations, handler order, and skill commands from source 
 
   const skillNames = fromSource.skills.map((skill) => skill.name).toSorted();
 
-  // The first two session_start handlers must stay the lock and the warning reset, in that order.
-  // Recording their identity shows the order without running either handler.
+  // The first three session_start handlers must stay the lock, the manager claim, and the warning
+  // reset, in that order. Recording their identity shows the order without running any handler.
   const fromSourceHandlers = await registeredHandlers(directory, async () => tauRegistration);
 
   const fromArtifactHandlers = await registeredHandlers(directory, artifactRegistration(artifact));
 
-  const sourceSessionStart = fromSourceHandlers.sessionStart.slice(0, 2);
+  const sourceSessionStart = fromSourceHandlers.sessionStart.slice(0, 3);
 
-  expect(sourceSessionStart).toEqual(['lockSessionOnStart', 'forgetReportedWarnings,ui']);
+  expect(sourceSessionStart).toEqual([
+    'lockSessionOnStart',
+    'claimManagerOnStart,exec',
+    'forgetReportedWarnings,ui',
+  ]);
 
-  expect(fromArtifactHandlers.sessionStart.slice(0, 2)).toEqual(sourceSessionStart);
+  expect(fromArtifactHandlers.sessionStart.slice(0, 3)).toEqual(sourceSessionStart);
 
   expect(skillCommandNames(fromSource.extensions)).toEqual(skillNames);
   expect(skillCommandNames(fromArtifact.extensions)).toEqual(skillNames);

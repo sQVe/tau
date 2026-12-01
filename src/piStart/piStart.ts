@@ -19,6 +19,8 @@ import { piArguments } from './piArguments.js';
 import type { ReadForegroundArgv } from './startedModel/startedModelReadback.js';
 import { readStartedTerminalModel, replyText } from './startedTab.js';
 
+export { piArgv } from './startedArgv.js';
+
 export type PiStartTarget = { space: string } | { name: string };
 
 type PiStartTargetResolver = () => Promise<PiStartTarget>;

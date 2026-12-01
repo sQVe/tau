@@ -21,6 +21,7 @@ import handoverQuestionExtension from '../extensions/handoverQuestion/handoverQu
 import improvementExtension from '../extensions/improvement/improvement.js';
 import inboxExtension from '../extensions/inbox/inbox.js';
 import instructionsExtension from '../extensions/instructions.js';
+import managerClaimExtension from '../extensions/managerClaim/managerClaim.js';
 import mergeWatchExtension from '../extensions/mergeWatch/mergeWatch.js';
 import modelFallbackExtension from '../extensions/modelFallback/modelFallback.js';
 import piResumeExtension from '../extensions/piResume/piResume.js';
@@ -50,6 +51,10 @@ export default async function tauRegistration(pi: ExtensionAPI): Promise<void> {
 
   // Must be the first session_start handler, so a refused start runs no other handler.
   sessionLockExtension(pi);
+
+  // Runs right after the session lock, so a second Pi in a checkout exits before any feature
+  // starts in it.
+  managerClaimExtension(pi);
 
   // Features report config notices in their own session_start handlers, so the new session must
   // forget the old notices before any of them runs.
