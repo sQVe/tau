@@ -17,8 +17,6 @@ it('forgets config notices in the first session_start handler after the session 
   const ui: ConfigWarnings = { notify };
   const context = { ui } as unknown as ExtensionContext;
   const starts = fake.handlers.get('session_start') ?? [];
-  // The session lock and manager claim handlers come first, so a refused session runs no other
-  // handler.
   const reset = starts[2];
 
   const report = () => {

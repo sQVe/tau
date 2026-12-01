@@ -309,8 +309,6 @@ it('loads the same registrations, handler order, and skill commands from source 
 
   const skillNames = fromSource.skills.map((skill) => skill.name).toSorted();
 
-  // The first three session_start handlers must stay the lock, the manager claim, and the warning
-  // reset, in that order. Recording their identity shows the order without running any handler.
   const fromSourceHandlers = await registeredHandlers(directory, async () => tauRegistration);
 
   const fromArtifactHandlers = await registeredHandlers(directory, artifactRegistration(artifact));

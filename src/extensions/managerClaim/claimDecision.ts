@@ -28,8 +28,6 @@ export type ClaimFailurePlan = 'exit-failed' | 'warn-failed';
 
 export type ClaimShutdownPlan = 'release' | 'keep';
 
-// Only an interactive manager session claims a checkout. Workers and architects run inside a
-// manager, and a non-interactive Pi has no prompt to hold.
 export const isClaimEligible = ({ role, mode }: EligibilityFacts): boolean => {
   if (role === 'worker' || role === 'architect') {
     return false;
@@ -75,6 +73,5 @@ export const decideRefusedStart = ({ reason, terminal }: RefusedStartFacts): Ref
 export const decideClaimFailure = (reason: StartReason): ClaimFailurePlan =>
   isNewSession(reason) ? 'exit-failed' : 'warn-failed';
 
-// A reload or a new session runs in the process that already holds the claim, so only quit frees it.
 export const decideClaimShutdown = (reason: string): ClaimShutdownPlan =>
   reason === 'quit' ? 'release' : 'keep';
