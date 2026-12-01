@@ -22,6 +22,9 @@ import { claimManagerOnStart } from './hold.js';
 
 type Reason = 'startup' | 'reload';
 
+// These tests start real holder processes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 it('exits when the holder terminal cannot be read', async ({ onTestFinished }) => {
   const { root } = await seedClaim(onTestFinished, { terminal: 't42' });
   const { exec } = recordingExec(() => failedExecResult);
@@ -172,7 +175,7 @@ const startStoppedHolder = async (onTestFinished: Cleanup): Promise<number> => {
 
   await vi.waitFor(
     async () => {
-      expect(await readHolderProcessState(pid)).toBe('stopped');
+      expect(await readHolderProcessState(pid), `pid ${String(pid)} is stopped`).toBe('stopped');
     },
     { timeout: 5000 },
   );

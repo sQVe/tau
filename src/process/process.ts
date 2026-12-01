@@ -312,7 +312,17 @@ const isMissingProcess = (error: unknown): boolean => {
     return false;
   }
 
-  return error.code === 1;
+  if (error.code !== 1) {
+    return false;
+  }
+
+  const diagnostic = 'stderr' in error ? error.stderr : '';
+
+  if (diagnostic === undefined) {
+    return true;
+  }
+
+  return typeof diagnostic === 'string' && diagnostic.trim() === '';
 };
 
 const readStateLine = async (processId: number): Promise<string> => {

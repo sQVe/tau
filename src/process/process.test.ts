@@ -34,6 +34,9 @@ vi.mock(import('node:timers/promises'), async (importOriginal) => ({
 
 const runningAsRoot = process.getuid?.() === 0;
 
+// These tests start real child processes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.resetAllMocks();
@@ -60,7 +63,7 @@ it('reads a stopped holder state from ps', async () => {
 
 it('reads a gone holder process as not stopped', async () => {
   vi.mocked(promisify(execFile)).mockRejectedValue(
-    Object.assign(new Error('ps found no process'), { code: 1 }),
+    Object.assign(new Error('ps found no process'), { code: 1, stderr: '' }),
   );
 
   await expect(readHolderProcessState(101)).resolves.toBe('not-stopped');
@@ -69,6 +72,17 @@ it('reads a gone holder process as not stopped', async () => {
 it('reports a failed holder state read', async () => {
   vi.mocked(promisify(execFile)).mockRejectedValue(
     Object.assign(new Error('ps failed'), { code: 128, stderr: 'ps: illegal option' }),
+  );
+
+  await expect(readHolderProcessState(101)).rejects.toThrow('ps failed');
+});
+
+it('reports a failed holder state read when ps exits 1 with a diagnostic', async () => {
+  vi.mocked(promisify(execFile)).mockRejectedValue(
+    Object.assign(new Error('ps failed'), {
+      code: 1,
+      stderr: 'ps: cannot read the process table',
+    }),
   );
 
   await expect(readHolderProcessState(101)).rejects.toThrow('ps failed');
@@ -87,7 +101,7 @@ it('reads a stopped child process state from ps', async () => {
 
     await vi.waitFor(
       async () => {
-        expect(await readHolderProcessState(pid)).toBe('stopped');
+        expect(await readHolderProcessState(pid), `pid ${String(pid)} is stopped`).toBe('stopped');
       },
       { timeout: 5000 },
     );

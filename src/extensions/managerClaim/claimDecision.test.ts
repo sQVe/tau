@@ -128,6 +128,49 @@ const responseOf: Record<StartReason, ClaimResponse> = {
   fork: 'warn',
 };
 
+const takeOverTerminals: { situation: string; terminal: HolderTerminalFact }[] = [
+  {
+    situation: 'a dead holder',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: false },
+  },
+  {
+    situation: 'a non-Pi holder',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+  },
+  {
+    situation: 'a holder in another checkout',
+    terminal: { kind: 'read', runsPi: true, sameCheckout: false },
+  },
+];
+
+const takeOverProcessRows = (
+  reason: StartReason,
+  response: ClaimResponse,
+  failure: RefusedStartPlan,
+): CrossedRow[] =>
+  takeOverTerminals.flatMap(({ situation, terminal }) => {
+    const rows: CrossedRow[] = [
+      {
+        reason,
+        situation: `${situation} with a stopped process`,
+        kind: 'refused',
+        terminal,
+        holderProcess: 'stopped',
+        expected: response,
+      },
+      {
+        reason,
+        situation: `${situation} with a failed process read`,
+        kind: 'refused',
+        terminal,
+        holderProcess: 'read-failed',
+        expected: failure,
+      },
+    ];
+
+    return rows;
+  });
+
 const crossedTable: CrossedRow[] = startReasons.flatMap((reason) => {
   const response = responseOf[reason];
   const failure: RefusedStartPlan = response === 'exit' ? 'exit-failed' : 'warn-failed';
@@ -176,6 +219,14 @@ const crossedTable: CrossedRow[] = startReasons.flatMap((reason) => {
     },
     {
       reason,
+      situation: 'a holder in another checkout',
+      kind: 'refused',
+      terminal: { kind: 'read', runsPi: true, sameCheckout: false },
+      holderProcess: 'not-stopped',
+      expected: 'take-over',
+    },
+    {
+      reason,
       situation: 'a holder without a terminal',
       kind: 'refused',
       terminal: { kind: 'none' },
@@ -198,6 +249,7 @@ const crossedTable: CrossedRow[] = startReasons.flatMap((reason) => {
       holderProcess: 'read-failed',
       expected: failure,
     },
+    ...takeOverProcessRows(reason, response, failure),
   ];
 });
 

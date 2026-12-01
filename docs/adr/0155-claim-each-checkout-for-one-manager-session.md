@@ -33,8 +33,11 @@ Starting work in a checkout is idempotent. Where a manager runs, a start deliver
 and opens nothing. So every later step of a piece of work is a message to the session that already
 holds its context, and the number of sessions no longer grows with the number of steps.
 
-A claim whose holder is gone is taken over. Process IDs are reused, so a holder counts as live only
-while its terminal still runs Pi in that checkout, in the foreground or suspended.
+A claim whose holder is gone is taken over. Process IDs are reused, so a holder counts as live while
+its terminal still runs Pi in that checkout. A holder that recorded no terminal is judged by its
+process ID alone. A suspended Pi leaves the shell in its terminal's foreground, so a holder whose
+process is stopped also counts as live, without a terminal check. A failed read of the terminal or
+of the process state refuses a new session instead of taking the claim.
 
 ## Consequences
 
@@ -53,6 +56,9 @@ while its terminal still runs Pi in that checkout, in the foreground or suspende
 - A long-lived manager fills its context, so compaction runs more often.
 - A session that ran before the claim existed holds none until it restarts, so until then a start
   can open a manager beside it.
+- A reused process ID that happens to belong to a stopped process, or to any live process when the
+  holder recorded no terminal, keeps a dead claim held. A new session then refuses and names that
+  holder until the process ends.
 
 ## Alternatives considered
 
