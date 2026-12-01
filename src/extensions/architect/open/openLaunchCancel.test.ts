@@ -34,7 +34,7 @@ it('reports a launch failure that races with an abort instead of the cancellatio
     overrides: [
       {
         match: ' rev-parse --git-dir',
-        script: `touch ${quoteShellArgument(started)}\nwhile [ ! -e ${quoteShellArgument(release)} ]; do sleep 0.01; done\nexit 1`,
+        script: `touch ${quoteShellArgument(started)}\nwhile [ ! -e ${quoteShellArgument(release)} ]; do sleep 0.01; done\nprintf 'fatal: not a git repository\\n' >&2\nexit 128`,
       },
     ],
   });

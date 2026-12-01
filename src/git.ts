@@ -291,6 +291,8 @@ export const runGit = (
     }
   });
 
+const notRepositoryExitCode = 128;
+
 const gitFailure = (commandArguments: string[], result: GitResult): Error =>
   new Error(`git ${commandArguments.join(' ')} failed: ${result.stderr.trim()}`);
 
@@ -413,11 +415,18 @@ export const isGitRepository = async (folder: string): Promise<boolean> => {
   const commandArguments = ['rev-parse', '--git-dir'];
   const result = await runGit(folder, commandArguments, { timeoutMilliseconds: 5000 });
 
-  if (result.exitCode === null) {
-    throw gitFailure(commandArguments, result);
+  if (result.exitCode === 0) {
+    return true;
   }
 
-  return result.exitCode === 0;
+  const missingRepository =
+    result.exitCode === notRepositoryExitCode && result.stderr.includes('not a git repository');
+
+  if (missingRepository) {
+    return false;
+  }
+
+  throw gitFailure(commandArguments, result);
 };
 
 // A `.git` entry means a checkout, so its presence answers without a Git call.

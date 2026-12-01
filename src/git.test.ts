@@ -302,6 +302,16 @@ it('throws the Git reason when the repository probe cannot start Git', async ({
   );
 });
 
+it('throws the Git reason when the repository config is malformed', async ({ onTestFinished }) => {
+  const root = await createTemporaryRepository(onTestFinished);
+
+  writeFileSync(join(root, '.git', 'config'), 'bad config\n');
+
+  await expect(isGitRepository(root)).rejects.toThrow(
+    /git rev-parse --git-dir failed: fatal: bad config line/u,
+  );
+});
+
 it('adds the environment on top of the scrubbed one', async ({ onTestFinished }) => {
   const root = await createTemporaryRepository(onTestFinished);
   const other = await createTemporaryRepository(onTestFinished);

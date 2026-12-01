@@ -354,7 +354,7 @@ it('a folder whose Git pointer names a missing path is refused', async () => {
       { exec: fake.exec, cwd: root },
       startRequest(root, readerFor(fake, root), { folder }),
     ),
-  ).rejects.toThrow(`start folder is not a Git checkout: ${folder}`);
+  ).rejects.toThrow(/git rev-parse --git-dir failed: /u);
 
   expect(fake.calls).toEqual([]);
 });
