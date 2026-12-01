@@ -286,6 +286,7 @@ export const pureLibraries: Readonly<Record<string, readonly string[]>> = {
   'src/instructions/markdownLinks.ts': ['entities', 'github-slugger', 'marked'],
   'src/instructions/stommeGuides/stommeGuidesDecision.ts': ['node:path', 'smol-toml'],
   'src/instructions/syncRecord.ts': ['smol-toml'],
+  'src/linear/descriptionMatch.ts': ['marked'],
   'src/prose.ts': ['marked'],
   'src/schema/schema.ts': ['typebox', 'typebox/value'],
   'src/terminalText.ts': ['node:util'],
