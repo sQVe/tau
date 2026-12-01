@@ -1,3 +1,5 @@
+import { env } from 'node:process';
+
 import type { CommandRuntime, Exec } from '../command.js';
 import { errorMessage } from '../errors.js';
 import type { Connect } from './connect.js';
@@ -46,6 +48,10 @@ export type {
 } from './replies.js';
 
 export { HcError } from './replies.js';
+
+export type TerminalForegroundRead =
+  | { kind: 'missing-terminal' }
+  | { kind: 'foreground'; foreground: HcForeground | undefined };
 
 const labelFlags = (labels: Record<string, string> | undefined): string[] =>
   Object.entries(labels ?? {}).flatMap(([key, value]) => ['--label', `${key}=${value}`]);
@@ -120,6 +126,26 @@ export const get = (
 ): Promise<HcTerminal> =>
   runHc(runtime, 'get', ['get', '--json', '--', terminal], `hc get ${terminal}`, options);
 
+export const readTerminalForeground = async (
+  runtime: CommandRuntime,
+  terminal: string,
+  options: { timeout?: number | undefined } = {},
+): Promise<TerminalForegroundRead> => {
+  let found: HcTerminal;
+
+  try {
+    found = await get(runtime, terminal, options);
+  } catch (error) {
+    if (error instanceof HcError && error.kind === 'not_found') {
+      return { kind: 'missing-terminal' };
+    }
+
+    throw error;
+  }
+
+  return { kind: 'foreground', foreground: found.foreground ?? undefined };
+};
+
 // A terminal that is not registered yet has no foreground command, so a caller that retries a read
 // treats it the same as a terminal with no foreground process.
 export const readForeground = async (
@@ -127,19 +153,9 @@ export const readForeground = async (
   terminal: string,
   options: { timeout?: number | undefined } = {},
 ): Promise<HcForeground | undefined> => {
-  let found: HcTerminal;
+  const read = await readTerminalForeground(runtime, terminal, options);
 
-  try {
-    found = await get(runtime, terminal, options);
-  } catch (error) {
-    if (error instanceof HcError && error.kind === 'not_found') {
-      return undefined;
-    }
-
-    throw error;
-  }
-
-  return found.foreground ?? undefined;
+  return read.kind === 'foreground' ? read.foreground : undefined;
 };
 
 export const foregroundArgv = async (
@@ -203,12 +219,13 @@ export const label = (
   );
 };
 
-export const currentTerminalAddress = (): string | undefined => {
-  // oxlint-disable-next-line node/no-process-env -- The terminal address comes from the active process.
-  const value = process.env.HC_TERMINAL_ID;
+const environmentValue = (value: string | undefined): string | undefined =>
+  value === undefined || value === '' ? undefined : value;
 
-  return value === undefined || value === '' ? undefined : value;
-};
+export const currentTerminalAddress = (): string | undefined =>
+  environmentValue(env.HC_TERMINAL_ID);
+
+export const currentHcSession = (): string | undefined => environmentValue(env.HC_SESSION);
 
 export const readCurrentTerminal = (runtime: HcRuntime): Promise<HcTerminal | undefined> => {
   const address = currentTerminalAddress();

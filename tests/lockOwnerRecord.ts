@@ -8,6 +8,7 @@ interface LockOwnerRecord {
   pid: number;
   checkout?: string;
   terminal?: string;
+  hcSession?: string | undefined;
   token?: string;
 }
 
@@ -17,6 +18,7 @@ const ownerRecord = (owner: LockOwnerRecord): Record<string, unknown> => ({
   startedAt: new Date().toISOString(),
   token: owner.token ?? 'other',
   ...(owner.terminal === undefined ? {} : { terminal: owner.terminal }),
+  ...(owner.hcSession === undefined ? {} : { hcSession: owner.hcSession }),
 });
 
 // Writes the first generation of a lock, as an earlier Pi would have left it.

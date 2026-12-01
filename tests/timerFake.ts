@@ -36,3 +36,8 @@ export const globalTimerDelay = (<T>(
 
     signal?.addEventListener('abort', onAbort, { once: true });
   })) as typeof promiseDelay;
+
+// A test that mocks node:timers/promises with this delay skips production waits without touching
+// the global timers that real Git and ps timeouts use.
+export const immediateDelay = (<T>(_milliseconds?: number, value?: T) =>
+  Promise.resolve(value)) as typeof promiseDelay;

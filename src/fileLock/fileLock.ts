@@ -17,6 +17,7 @@ export interface LiveLockHolder {
   pid: number;
   checkout: string;
   terminal: string | undefined;
+  hcSession: string | undefined;
   startedAt: string;
   token: string;
 }
@@ -30,6 +31,8 @@ interface LockOwner {
   // Process group of the running command, which outlives its session.
   commandGroup?: number;
   terminal?: string;
+  // The hc session of the holder, so another session judges it by pid alone.
+  hcSession?: string;
 }
 
 export interface FileLockOptions {
@@ -46,6 +49,8 @@ export interface FileLockOptions {
   token?: string;
   // Takes over the claim that names this token instead of waiting for it to go.
   adopt?: string;
+  // Names the owner's hc session in the lock file. Without it, the owner records no session.
+  hcSession?: string | undefined;
 }
 
 export interface HoldFileLockOptions {
@@ -58,6 +63,8 @@ export interface HoldFileLockOptions {
   token?: string;
   // Takes over the claim that names this token instead of refusing it.
   adopt?: string;
+  // Names the owner's hc session in the lock file. Without it, the owner records no session.
+  hcSession?: string | undefined;
 }
 
 export type HeldFileLock =
@@ -71,27 +78,30 @@ const tokenRadix = 36;
 const parseCommandGroup = (group: unknown): { commandGroup?: number } =>
   typeof group === 'number' && Number.isInteger(group) && group > 1 ? { commandGroup: group } : {};
 
+const isProcessId = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1;
+
+const hasOwnerFields = (
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & { pid: number; checkout: string; startedAt: string } =>
+  isProcessId(value['pid']) &&
+  typeof value['checkout'] === 'string' &&
+  typeof value['startedAt'] === 'string';
+
 const parseOwner = (text: string): LockOwner | undefined => {
   try {
     const value: unknown = JSON.parse(text);
 
-    if (!isRecord(value)) {
+    if (!isRecord(value) || !hasOwnerFields(value)) {
       return undefined;
     }
 
     const { pid, checkout, startedAt, token } = value;
 
-    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid < 1) {
-      return undefined;
-    }
-
-    if (typeof checkout !== 'string' || typeof startedAt !== 'string') {
-      return undefined;
-    }
-
     const released = value['released'] === true ? { released: true as const } : {};
     const commandGroup = parseCommandGroup(value['commandGroup']);
     const terminal = value['terminal'];
+    const hcSession = value['hcSession'];
 
     return {
       pid,
@@ -101,6 +111,7 @@ const parseOwner = (text: string): LockOwner | undefined => {
       ...released,
       ...commandGroup,
       ...(typeof terminal === 'string' && terminal !== '' ? { terminal } : {}),
+      ...(typeof hcSession === 'string' && hcSession !== '' ? { hcSession } : {}),
     };
   } catch {
     return undefined;
@@ -262,6 +273,7 @@ const toLiveHolder = (owner: LockOwner): LiveLockHolder => ({
   pid: owner.pid,
   checkout: owner.checkout,
   terminal: owner.terminal,
+  hcSession: owner.hcSession,
   startedAt: owner.startedAt,
   token: owner.token,
 });
@@ -391,6 +403,7 @@ export const withFileLock = async <T>(
     checkout,
     token,
     ...(terminal === undefined ? {} : { terminal }),
+    ...(options.hcSession === undefined ? {} : { hcSession: options.hcSession }),
   };
 
   await mkdir(dirname(lockPath), { recursive: true });
@@ -426,7 +439,7 @@ export const holdFileLock = async (options: HoldFileLockOptions): Promise<HeldFi
 
   const state: { refusal: { holder: LockOwner | undefined } | undefined } = { refusal: undefined };
 
-  const { lockPath, checkout, terminal, token, adopt, beforeLink } = options;
+  const { lockPath, checkout, terminal, token, adopt, beforeLink, hcSession } = options;
 
   const holding = withFileLock(
     {
@@ -436,6 +449,7 @@ export const holdFileLock = async (options: HoldFileLockOptions): Promise<HeldFi
       ...(token === undefined ? {} : { token }),
       ...(adopt === undefined ? {} : { adopt }),
       ...(beforeLink === undefined ? {} : { beforeLink }),
+      ...(hcSession === undefined ? {} : { hcSession }),
       pollMilliseconds: 250,
       signal: controller.signal,
       cancelled: () => new Error('The lock is held by another session.'),

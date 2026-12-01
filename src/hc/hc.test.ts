@@ -4,6 +4,7 @@ import { createHcFake } from '../../tests/hcFake.js';
 import type { HcFake } from '../../tests/hcFake.js';
 import {
   HcError,
+  currentHcSession,
   currentTerminalAddress,
   foregroundArgv,
   get,
@@ -12,6 +13,7 @@ import {
   ls,
   readCurrentTerminal,
   readForeground,
+  readTerminalForeground,
   rm,
   run,
   wait,
@@ -110,6 +112,37 @@ it('passes the foreground read timeout to exec', async () => {
   await readForeground(runtimeOf(fake), 't7', { timeout: 5000 });
 
   expect(fake.calls[0]?.timeout).toBe(5000);
+});
+
+it('reports a terminal that hc cannot find as missing', async () => {
+  const fake = createHcFake();
+
+  fake.fail('get', notFound, 3);
+
+  expect(await readTerminalForeground(runtimeOf(fake), 't7')).toEqual({ kind: 'missing-terminal' });
+});
+
+it('reports the foreground of a terminal that has one', async () => {
+  const fake = createHcFake();
+  const foreground = { pid: 1, name: 'pi', argv: ['pi'], cwd: '/repository' };
+
+  fake.reply('get', JSON.stringify({ ...terminal, foreground }));
+
+  expect(await readTerminalForeground(runtimeOf(fake), 't7')).toEqual({
+    kind: 'foreground',
+    foreground,
+  });
+});
+
+it('reports a terminal without a foreground process as a read', async () => {
+  const fake = createHcFake();
+
+  fake.reply('get', JSON.stringify({ ...terminal, foreground: null }));
+
+  expect(await readTerminalForeground(runtimeOf(fake), 't7')).toEqual({
+    kind: 'foreground',
+    foreground: undefined,
+  });
 });
 
 it('keeps a foreground read failure that is not a missing terminal', async () => {
@@ -394,6 +427,24 @@ it('returns undefined for an empty terminal address', () => {
   vi.stubEnv('HC_TERMINAL_ID', '');
 
   expect(currentTerminalAddress()).toBeUndefined();
+});
+
+it('returns undefined for an empty hc session', () => {
+  vi.stubEnv('HC_SESSION', '');
+
+  expect(currentHcSession()).toBeUndefined();
+});
+
+it('returns undefined for an unset hc session', () => {
+  vi.stubEnv('HC_SESSION', undefined);
+
+  expect(currentHcSession()).toBeUndefined();
+});
+
+it('returns the hc session when it is set', () => {
+  vi.stubEnv('HC_SESSION', 'tau-test-session');
+
+  expect(currentHcSession()).toBe('tau-test-session');
 });
 
 it('returns undefined for an unset terminal address', () => {

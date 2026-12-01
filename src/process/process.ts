@@ -3,10 +3,10 @@ import type { ChildProcess } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-import { groupStateFromTable, holderProcessState, stateFromProbe } from './stateDecision.ts';
-import type { HolderProcessState, ProcessState } from './stateDecision.ts';
+import { groupStateFromTable, processStoppedState, stateFromProbe } from './stateDecision.ts';
+import type { ProcessStoppedState, ProcessState } from './stateDecision.ts';
 
-export type { HolderProcessState, ProcessState } from './stateDecision.ts';
+export type { ProcessStoppedState, ProcessState } from './stateDecision.ts';
 
 interface GroupCommandOptions {
   cwd: string;
@@ -318,10 +318,6 @@ const isMissingProcess = (error: unknown): boolean => {
 
   const diagnostic = 'stderr' in error ? error.stderr : '';
 
-  if (diagnostic === undefined) {
-    return true;
-  }
-
   return typeof diagnostic === 'string' && diagnostic.trim() === '';
 };
 
@@ -340,5 +336,5 @@ const readStateLine = async (processId: number): Promise<string> => {
   });
 };
 
-export const readHolderProcessState = async (processId: number): Promise<HolderProcessState> =>
-  holderProcessState(await readStateLine(processId));
+export const readProcessStoppedState = async (processId: number): Promise<ProcessStoppedState> =>
+  processStoppedState(await readStateLine(processId));

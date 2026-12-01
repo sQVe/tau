@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import {
   groupHasRunningMember,
   groupStateFromTable,
-  holderProcessState,
+  processStoppedState,
   stateFromProbe,
 } from './stateDecision.js';
 
@@ -39,7 +39,7 @@ it.each([
   { name: 'a zombie', state: 'Z\n', expected: 'not-stopped' },
   { name: 'an empty read', state: '', expected: 'not-stopped' },
 ])('reads $name as $expected', ({ state, expected }) => {
-  expect(holderProcessState(state)).toBe(expected);
+  expect(processStoppedState(state)).toBe(expected);
 });
 
 it.each([

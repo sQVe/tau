@@ -1,12 +1,11 @@
-import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 
 import { expect, it, vi } from 'vitest';
 
 import { installCommandShim } from '../../../tests/commandShimFake.js';
 import { replaceCurrentLockOwnerPid } from '../../../tests/lockOwnerRecord.js';
+import { startStoppedChild } from '../../../tests/stoppedChildHarness.js';
 import { readLiveLockHolder } from '../../fileLock/fileLock.js';
-import { readHolderProcessState } from '../../process/process.js';
 import {
   claimState,
   failedExecResult,
@@ -17,31 +16,12 @@ import {
   terminalReply,
   waitForShutdown,
 } from './fixtures/claim.js';
-import type { Cleanup } from './fixtures/claim.js';
 import { claimManagerOnStart } from './hold.js';
 
 type Reason = 'startup' | 'reload';
 
 // These tests start real holder processes.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
-
-it('exits when the holder terminal cannot be read', async ({ onTestFinished }) => {
-  const { root } = await seedClaim(onTestFinished, { terminal: 't42' });
-  const { exec } = recordingExec(() => failedExecResult);
-  const { context, notices, shutdown } = startContext(root);
-
-  claimManagerOnStart({ type: 'session_start', reason: 'startup' }, context, exec).catch(
-    () => undefined,
-  );
-
-  await waitForShutdown(shutdown);
-
-  expect(notices).toHaveLength(1);
-  expect(notices[0]?.type).toBe('error');
-  expect(notices[0]?.message).toContain(`Manager claim failed for ${root}:`);
-  expect(notices[0]?.message).toContain('socket closed');
-  expect(notices[0]?.message).toContain('This Pi exits.');
-});
 
 const outcomeCases: {
   name: string;
@@ -156,39 +136,12 @@ it.for([
   expect((await readLiveLockHolder(lockPath))?.token).toBe('old');
 });
 
-const startStoppedHolder = async (onTestFinished: Cleanup): Promise<number> => {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-    stdio: 'ignore',
-  });
-
-  const { pid } = child;
-
-  if (pid === undefined) {
-    throw new Error('The test could not start a holder process.');
-  }
-
-  onTestFinished(() => {
-    child.kill('SIGKILL');
-  });
-
-  process.kill(pid, 'SIGSTOP');
-
-  await vi.waitFor(
-    async () => {
-      expect(await readHolderProcessState(pid), `pid ${String(pid)} is stopped`).toBe('stopped');
-    },
-    { timeout: 5000 },
-  );
-
-  return pid;
-};
-
 it.for([
   { name: 'a stopped holder on startup', reason: 'startup', exits: true },
   { name: 'a stopped holder on reload', reason: 'reload', exits: false },
 ] as const)('refuses $name', async (row, { onTestFinished }) => {
   const { root, lockPath } = await seedClaim(onTestFinished, { terminal: 't42' });
-  const pid = await startStoppedHolder(onTestFinished);
+  const pid = await startStoppedChild(onTestFinished);
 
   await replaceCurrentLockOwnerPid(lockPath, pid);
 

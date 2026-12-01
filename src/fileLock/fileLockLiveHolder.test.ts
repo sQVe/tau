@@ -111,3 +111,29 @@ it.each([
     terminal: undefined,
   });
 });
+
+it("reads the holder's hc session", async () => {
+  const { lockPath } = fixture();
+  const record = JSON.parse(ownerJson('live')) as Record<string, unknown>;
+
+  await writeOwner(lockPath, JSON.stringify({ ...record, hcSession: 'tau-session' }));
+
+  expect(await readLiveLockHolder(lockPath)).toHaveProperty('hcSession', 'tau-session');
+
+  await writeOwner(lockPath, ownerJson('live'));
+
+  expect(await readLiveLockHolder(lockPath)).toHaveProperty('hcSession', undefined);
+});
+
+it.each([
+  { name: 'an empty string', hcSession: '' },
+  { name: 'a number', hcSession: 7 },
+  { name: 'null', hcSession: null },
+])('reads a live holder with $name as its hc session without a session', async ({ hcSession }) => {
+  const { lockPath } = fixture();
+  const record = JSON.parse(ownerJson('live')) as Record<string, unknown>;
+
+  await writeOwner(lockPath, JSON.stringify({ ...record, hcSession }));
+
+  expect(await readLiveLockHolder(lockPath)).toHaveProperty('hcSession', undefined);
+});

@@ -98,3 +98,31 @@ it('rejects with the filesystem error when the lock directory cannot be made', a
 
   expect(await readdir(directory)).toEqual(['locks']);
 });
+
+it('records the hc session the caller names', async ({ onTestFinished }) => {
+  const { lockPath } = fixture();
+
+  const held = await holdFileLock({
+    lockPath,
+    checkout,
+    terminal: undefined,
+    hcSession: 'tau-session',
+  });
+
+  onTestFinished(async () => {
+    await release(held);
+  });
+
+  expect(await readLiveLockHolder(lockPath)).toHaveProperty('hcSession', 'tau-session');
+});
+
+it('records no hc session when the caller names none', async ({ onTestFinished }) => {
+  const { lockPath } = fixture();
+  const held = await holdFileLock({ lockPath, checkout, terminal: undefined });
+
+  onTestFinished(async () => {
+    await release(held);
+  });
+
+  expect(await readLiveLockHolder(lockPath)).toHaveProperty('hcSession', undefined);
+});

@@ -1,6 +1,6 @@
 export type ProcessState = 'running' | 'gone' | 'unknown';
 
-export type HolderProcessState = 'stopped' | 'not-stopped';
+export type ProcessStoppedState = 'stopped' | 'not-stopped';
 
 export const groupHasRunningMember = (psOutput: string, groupId: number): boolean =>
   psOutput.split('\n').some((line) => {
@@ -28,5 +28,5 @@ export const groupStateFromTable = (
   return groupHasRunningMember(psOutput, groupId) ? 'running' : 'gone';
 };
 
-export const holderProcessState = (stateLine: string): HolderProcessState =>
+export const processStoppedState = (stateLine: string): ProcessStoppedState =>
   stateLine.trim().startsWith('T') ? 'stopped' : 'not-stopped';

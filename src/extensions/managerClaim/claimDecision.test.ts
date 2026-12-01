@@ -4,6 +4,7 @@ import {
   decideClaimResponse,
   decideClaimShutdown,
   decideClaimStart,
+  decideHolderRound,
   decideRefusedHolder,
   decideRefusedStart,
   isClaimEligible,
@@ -14,6 +15,7 @@ import type {
   ClaimStartFacts,
   ClaimStartPlan,
   HolderProcessFact,
+  HolderRoundPlan,
   HolderTerminalFact,
   RefusedHolderPlan,
   RefusedStartPlan,
@@ -112,6 +114,18 @@ const holderTable: {
     holderProcess: 'not-stopped',
     expected: 'take-over',
   },
+  {
+    name: 'a missing terminal',
+    terminal: { kind: 'not-found' },
+    holderProcess: 'not-stopped',
+    expected: 'take-over',
+  },
+  {
+    name: 'a missing terminal with a stopped process',
+    terminal: { kind: 'not-found' },
+    holderProcess: 'stopped',
+    expected: 'refuse',
+  },
 ];
 
 it.for(holderTable)('decides a refused holder: $name', ({ terminal, holderProcess, expected }) => {
@@ -177,6 +191,14 @@ const crossedTable: CrossedRow[] = startReasons.flatMap((reason) => {
 
   return [
     { reason, situation: 'a held claim', kind: 'held', expected: 'keep' },
+    {
+      reason,
+      situation: 'a missing holder terminal',
+      kind: 'refused',
+      terminal: { kind: 'not-found' },
+      holderProcess: 'not-stopped',
+      expected: 'take-over',
+    },
     {
       reason,
       situation: 'a live holder',
@@ -272,6 +294,94 @@ const responseTable: { reason: StartReason; expected: ClaimResponse }[] = startR
 
 it.for(responseTable)('decides a claim response on $reason', ({ reason, expected }) => {
   expect(decideClaimResponse(reason)).toBe(expected);
+});
+
+const holderRoundTable: {
+  name: string;
+  terminal: HolderTerminalFact;
+  holderProcess: HolderProcessFact;
+  roundsRead: number;
+  expected: HolderRoundPlan;
+}[] = [
+  {
+    name: 'takes over a missing terminal in one round',
+    terminal: { kind: 'not-found' },
+    holderProcess: 'not-stopped',
+    roundsRead: 0,
+    expected: { kind: 'take-over' },
+  },
+  {
+    name: 'rereads a dead terminal after 500 ms',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: false },
+    holderProcess: 'not-stopped',
+    roundsRead: 0,
+    expected: { kind: 'reread', waitMilliseconds: 500 },
+  },
+  {
+    name: 'rereads a non-Pi terminal after 1000 ms',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+    holderProcess: 'not-stopped',
+    roundsRead: 1,
+    expected: { kind: 'reread', waitMilliseconds: 1000 },
+  },
+  {
+    name: 'rereads a Pi terminal in another checkout after 2000 ms',
+    terminal: { kind: 'read', runsPi: true, sameCheckout: false },
+    holderProcess: 'not-stopped',
+    roundsRead: 2,
+    expected: { kind: 'reread', waitMilliseconds: 2000 },
+  },
+  {
+    name: 'takes over after the last reread',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: false },
+    holderProcess: 'not-stopped',
+    roundsRead: 3,
+    expected: { kind: 'take-over' },
+  },
+  {
+    name: 'refuses a live holder at once',
+    terminal: { kind: 'read', runsPi: true, sameCheckout: true },
+    holderProcess: 'not-stopped',
+    roundsRead: 0,
+    expected: { kind: 'refuse' },
+  },
+  {
+    name: 'refuses a stopped holder at once',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+    holderProcess: 'stopped',
+    roundsRead: 0,
+    expected: { kind: 'refuse' },
+  },
+  {
+    name: 'fails on a failed terminal read at once',
+    terminal: { kind: 'read-failed' },
+    holderProcess: 'not-stopped',
+    roundsRead: 0,
+    expected: { kind: 'failed' },
+  },
+  {
+    name: 'fails on a failed process read at once',
+    terminal: { kind: 'read', runsPi: false, sameCheckout: true },
+    holderProcess: 'read-failed',
+    roundsRead: 0,
+    expected: { kind: 'failed' },
+  },
+  {
+    name: 'refuses a holder without a terminal at once',
+    terminal: { kind: 'none' },
+    holderProcess: 'not-stopped',
+    roundsRead: 0,
+    expected: { kind: 'refuse' },
+  },
+];
+
+it.for(holderRoundTable)('decides a holder round: $name', (row) => {
+  const plan = decideHolderRound(
+    { reason: 'startup', terminal: row.terminal, holderProcess: row.holderProcess },
+    row.roundsRead,
+  );
+
+  expect(plan).toEqual(row.expected);
 });
 
 const shutdownTable: { reason: string; expected: ClaimShutdownPlan }[] = [

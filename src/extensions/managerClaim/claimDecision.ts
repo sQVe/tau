@@ -18,6 +18,7 @@ export type ClaimStartPlan =
 
 export type HolderTerminalFact =
   | { kind: 'none' }
+  | { kind: 'not-found' }
   | { kind: 'read'; runsPi: boolean; sameCheckout: boolean }
   | { kind: 'read-failed' };
 
@@ -32,6 +33,12 @@ export interface RefusedStartFacts {
   terminal: HolderTerminalFact;
   holderProcess: HolderProcessFact;
 }
+
+export type HolderRoundPlan =
+  | { kind: 'take-over' }
+  | { kind: 'refuse' }
+  | { kind: 'failed' }
+  | { kind: 'reread'; waitMilliseconds: number };
 
 export type ClaimResponse = 'exit' | 'warn';
 
@@ -102,3 +109,40 @@ export const decideRefusedStart = ({
 
 export const decideClaimShutdown = (reason: string): ClaimShutdownPlan =>
   reason === 'quit' ? 'release' : 'keep';
+
+// A holder whose terminal shows no live Pi is reread after each wait, because Pi may start there or
+// a suspended holder may resume. Only a missing terminal in the same hc session is final.
+const firstRereadWaitMilliseconds = 500;
+const secondRereadWaitMilliseconds = 1000;
+const thirdRereadWaitMilliseconds = 2000;
+
+const holderRereadWaitSchedule = [
+  firstRereadWaitMilliseconds,
+  secondRereadWaitMilliseconds,
+  thirdRereadWaitMilliseconds,
+] as const;
+
+export const decideHolderRound = (
+  facts: RefusedStartFacts,
+  roundsRead: number,
+): HolderRoundPlan => {
+  const plan = decideRefusedStart(facts);
+
+  if (plan === 'exit' || plan === 'warn') {
+    return { kind: 'refuse' };
+  }
+
+  if (plan === 'exit-failed' || plan === 'warn-failed') {
+    return { kind: 'failed' };
+  }
+
+  if (facts.terminal.kind === 'not-found') {
+    return { kind: 'take-over' };
+  }
+
+  const waitMilliseconds = holderRereadWaitSchedule[roundsRead];
+
+  return waitMilliseconds === undefined
+    ? { kind: 'take-over' }
+    : { kind: 'reread', waitMilliseconds };
+};

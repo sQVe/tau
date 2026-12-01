@@ -55,7 +55,8 @@ export default async function tauRegistration(pi: ExtensionAPI): Promise<void> {
   managerClaimExtension(pi);
 
   // Features report config notices in their own session_start handlers, so the new session must
-  // forget the old notices before any of them runs.
+  // forget the old notices before any of them runs. The manager claim reports through ui.notify
+  // instead of notifyOnce, so it may run before this reset.
   pi.on('session_start', (_event, context) => {
     forgetReportedWarnings(context.ui);
   });

@@ -12,7 +12,7 @@ import { currentTerminalAddress } from '../../hc/hc.js';
 import { isRecord } from '../../schema/schema.js';
 import {
   describeSessionHolder,
-  exitAfterRefusal,
+  exitAfterNotice,
   sessionLockPath,
 } from '../../sessionLock/sessionLock.js';
 import { decideResume, decideShutdown, decideStart, needsResumeCheck } from './lockDecision.js';
@@ -124,7 +124,7 @@ export const lockSessionOnStart = async (context: ExtensionContext): Promise<voi
     const started = await startSessionLock(context.sessionManager.getSessionFile(), context.cwd);
 
     if (started.kind === 'refused') {
-      await exitAfterRefusal(context, refusalMessage(started.sessionFile, started.holder));
+      await exitAfterNotice(context, refusalMessage(started.sessionFile, started.holder));
     }
   } catch (error) {
     warnLockFailure(context, error);

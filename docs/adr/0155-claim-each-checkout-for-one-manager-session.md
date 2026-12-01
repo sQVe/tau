@@ -39,6 +39,18 @@ process ID alone. A suspended Pi leaves the shell in its terminal's foreground, 
 process is stopped also counts as live, without a terminal check. A failed read of the terminal or
 of the process state refuses a new session instead of taking the claim.
 
+A holder in another hc session is judged by its pid alone. `fileLock` records the holder's
+`HC_SESSION` as an optional owner field `hcSession`, written only when the variable is set, and
+`LiveLockHolder` carries it. When the holder's `hcSession` differs from the starter's (unset equals
+unset), the terminal fact is `none`, so a live pid refuses.
+
+One terminal read never decides a takeover. A round reads the terminal, then the pid state. Any
+round that shows a live holder refuses at once; a failed read refuses as before. Terminal
+`not_found` in the same hc session is final, so one round decides it. No foreground, or another
+foreground process, rereads after waits of 500, 1000, and 2000 ms, and takes over only when every
+round shows the holder not live. The wait schedule and the round rule live in `claimDecision.ts`.
+This covers Pi start-up and `fg` between the two reads.
+
 ## Consequences
 
 ### Positive

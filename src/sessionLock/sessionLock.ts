@@ -27,7 +27,7 @@ export const describeSessionHolder = (
   return `another Pi (${terminal}, pid ${String(holder.pid)})`;
 };
 
-export const exitAfterRefusal = async (
+export const exitAfterNotice = async (
   context: ExtensionContext,
   message: string,
 ): Promise<never> => {
@@ -39,6 +39,7 @@ export const exitAfterRefusal = async (
 
   context.shutdown();
 
+  // Pi runs the remaining session_start handlers once this one settles, so it must not settle.
   const never = Promise.withResolvers<never>();
 
   return never.promise;

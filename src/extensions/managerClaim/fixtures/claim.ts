@@ -72,7 +72,12 @@ export const claimWorkspace = async (
 
 export const seedClaim = async (
   onTestFinished: Cleanup,
-  options: { role?: string; terminal?: string | undefined; token?: string | undefined } = {},
+  options: {
+    role?: string;
+    terminal?: string | undefined;
+    token?: string | undefined;
+    hcSession?: string | undefined;
+  } = {},
 ): Promise<{ root: string; lockPath: string; held: HeldLock }> => {
   const { root, lockPath } = await claimWorkspace(onTestFinished, options.role);
 
@@ -81,6 +86,7 @@ export const seedClaim = async (
     checkout: root,
     terminal: options.terminal,
     ...(options.token === undefined ? {} : { token: options.token }),
+    ...(options.hcSession === undefined ? {} : { hcSession: options.hcSession }),
   });
 
   if (held.kind !== 'held') {
@@ -113,9 +119,12 @@ export const startContext = (cwd: string, mode = 'tui'): ClaimStartContext => {
 };
 
 export const waitForShutdown = async (shutdown: Mock<() => void>): Promise<void> => {
-  await vi.waitFor(() => {
-    expect(shutdown).toHaveBeenCalledOnce();
-  });
+  await vi.waitFor(
+    () => {
+      expect(shutdown, 'the session shuts down').toHaveBeenCalledOnce();
+    },
+    { timeout: 5000 },
+  );
 };
 
 export const succeeded = (stdout: string): ExecResult => ({

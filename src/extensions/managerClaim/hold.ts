@@ -1,5 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { ExtensionContext, SessionStartEvent } from '@earendil-works/pi-coding-agent';
 
@@ -8,25 +9,25 @@ import { errorMessage } from '../../errors.js';
 import { holdFileLock } from '../../fileLock/fileLock.js';
 import type { LiveLockHolder } from '../../fileLock/fileLock.js';
 import { isGitRepository } from '../../git.js';
-import { currentTerminalAddress, readForeground } from '../../hc/hc.js';
-import type { HcForeground } from '../../hc/hc.js';
+import { currentHcSession, currentTerminalAddress, readTerminalForeground } from '../../hc/hc.js';
 import { piArgv } from '../../piStart/piStart.js';
-import { readHolderProcessState } from '../../process/process.js';
+import { readProcessStoppedState } from '../../process/process.js';
 import { currentRole } from '../../role/role.js';
 import { isRecord } from '../../schema/schema.js';
-import { describeSessionHolder, exitAfterRefusal } from '../../sessionLock/sessionLock.js';
+import { describeSessionHolder, exitAfterNotice } from '../../sessionLock/sessionLock.js';
 import { ensureTauDirectory, findTauRoot } from '../../tauDirectory.js';
 import {
   decideClaimResponse,
   decideClaimShutdown,
   decideClaimStart,
-  decideRefusedStart,
+  decideHolderRound,
   holderTerminalIsLive,
   isClaimEligible,
 } from './claimDecision.js';
 import type {
   ClaimResponse,
   HolderProcessFact,
+  HolderRoundPlan,
   HolderTerminalFact,
   StartReason,
 } from './claimDecision.js';
@@ -44,6 +45,7 @@ interface ClaimLockRequest {
   root: string;
   lockPath: string;
   terminal: string | undefined;
+  hcSession: string | undefined;
   reason: StartReason;
   exec: Exec;
 }
@@ -66,6 +68,17 @@ interface HolderTerminalRead {
 
 interface HolderProcessRead {
   fact: HolderProcessFact;
+  error: unknown;
+}
+
+type HolderRoundResult =
+  | { kind: 'take-over' }
+  | { kind: 'refused' }
+  | { kind: 'failed'; error: unknown };
+
+interface HolderRead {
+  terminal: HolderTerminalFact;
+  holderProcess: HolderProcessFact;
   error: unknown;
 }
 
@@ -110,50 +123,102 @@ const claimRoot = async (cwd: string): Promise<string | undefined> => {
 };
 
 const classifyHolderTerminal = async (
-  exec: Exec,
-  root: string,
+  request: ClaimLockRequest,
   holder: LiveLockHolder | undefined,
 ): Promise<HolderTerminalRead> => {
   const address = holder?.terminal;
+  const sameSession = holder?.hcSession === request.hcSession;
 
-  if (address === undefined) {
+  if (address === undefined || !sameSession) {
     return { fact: { kind: 'none' }, error: undefined };
   }
 
-  let foreground: HcForeground | undefined;
+  let foregroundRead: Awaited<ReturnType<typeof readTerminalForeground>>;
 
   try {
-    foreground = await readForeground({ exec, cwd: root }, address, { timeout: 5000 });
+    foregroundRead = await readTerminalForeground(
+      { exec: request.exec, cwd: request.root },
+      address,
+      { timeout: 5000 },
+    );
   } catch (error) {
     return { fact: { kind: 'read-failed' }, error };
   }
+
+  if (foregroundRead.kind === 'missing-terminal') {
+    return { fact: { kind: 'not-found' }, error: undefined };
+  }
+
+  const { foreground } = foregroundRead;
 
   if (foreground === undefined) {
     return { fact: { kind: 'read', runsPi: false, sameCheckout: false }, error: undefined };
   }
 
   const runsPi = piArgv(foreground.argv) !== undefined;
-  const sameCheckout = (await claimRoot(foreground.cwd)) === root;
+  const sameCheckout = (await claimRoot(foreground.cwd)) === request.root;
 
   return { fact: { kind: 'read', runsPi, sameCheckout }, error: undefined };
 };
+
+const terminalReadsNoLivePi = (terminal: HolderTerminalFact): boolean =>
+  terminal.kind === 'read' && !holderTerminalIsLive(terminal);
+
+const terminalShowsNoLiveHolder = (terminal: HolderTerminalFact): boolean =>
+  terminal.kind === 'not-found' || terminalReadsNoLivePi(terminal);
 
 const readHolderProcess = async (
   terminal: HolderTerminalFact,
   holder: LiveLockHolder | undefined,
 ): Promise<HolderProcessRead> => {
-  const readsState =
-    terminal.kind === 'read' && !holderTerminalIsLive(terminal) && holder !== undefined;
-
-  if (!readsState) {
+  if (holder === undefined || !terminalShowsNoLiveHolder(terminal)) {
     return { fact: 'not-stopped', error: undefined };
   }
 
   try {
-    return { fact: await readHolderProcessState(holder.pid), error: undefined };
+    return { fact: await readProcessStoppedState(holder.pid), error: undefined };
   } catch (error) {
     return { fact: 'read-failed', error };
   }
+};
+
+const readHolder = async (
+  request: ClaimLockRequest,
+  holder: LiveLockHolder | undefined,
+): Promise<HolderRead> => {
+  const terminal = await classifyHolderTerminal(request, holder);
+  const holderProcess = await readHolderProcess(terminal.fact, holder);
+
+  return {
+    terminal: terminal.fact,
+    holderProcess: holderProcess.fact,
+    error: terminal.error ?? holderProcess.error,
+  };
+};
+
+const settleHolderRound = async (
+  request: ClaimLockRequest,
+  holder: LiveLockHolder | undefined,
+  roundsRead: number,
+): Promise<HolderRoundResult> => {
+  const read = await readHolder(request, holder);
+
+  const plan: HolderRoundPlan = decideHolderRound(
+    { reason: request.reason, terminal: read.terminal, holderProcess: read.holderProcess },
+    roundsRead,
+  );
+
+  if (plan.kind === 'reread') {
+    await sleep(plan.waitMilliseconds);
+
+    return settleHolderRound(request, holder, roundsRead + 1);
+  }
+
+  if (plan.kind === 'take-over') {
+    return { kind: 'take-over' };
+  }
+
+  return plan.kind === 'failed' ? { kind: 'failed', error: read.error } : { kind: 'refused' };
 };
 
 const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptResult> => {
@@ -170,6 +235,7 @@ const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptR
     checkout: request.root,
     terminal: request.terminal,
     ...(attempt.adopt === undefined ? {} : { adopt: attempt.adopt }),
+    ...(request.hcSession === undefined ? {} : { hcSession: request.hcSession }),
   });
 
   if (acquired.kind === 'held') {
@@ -182,21 +248,20 @@ const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptR
     return attemptManagerClaim(retried);
   }
 
-  const terminal = await classifyHolderTerminal(request.exec, request.root, acquired.holder);
-  const holderProcess = await readHolderProcess(terminal.fact, acquired.holder);
+  const outcome = await settleHolderRound(request, acquired.holder, 0);
 
-  const plan = decideRefusedStart({
-    reason: request.reason,
-    terminal: terminal.fact,
-    holderProcess: holderProcess.fact,
-  });
+  if (outcome.kind === 'take-over') {
+    const adopt = acquired.holder?.token ?? '';
 
-  if (plan === 'take-over') {
-    return attemptManagerClaim({ ...retried, adopt: acquired.holder?.token });
+    if (adopt === '') {
+      return { kind: 'refused', holder: acquired.holder };
+    }
+
+    return attemptManagerClaim({ ...retried, adopt });
   }
 
-  if (plan === 'exit-failed' || plan === 'warn-failed') {
-    return { kind: 'failed', error: terminal.error ?? holderProcess.error };
+  if (outcome.kind === 'failed') {
+    return { kind: 'failed', error: outcome.error };
   }
 
   return { kind: 'refused', holder: acquired.holder };
@@ -209,7 +274,14 @@ const takeManagerClaim = (
   exec: Exec,
 ): Promise<ClaimAttemptResult> =>
   attemptManagerClaim({
-    request: { root, lockPath, terminal: currentTerminalAddress(), reason, exec },
+    request: {
+      root,
+      lockPath,
+      terminal: currentTerminalAddress(),
+      hcSession: currentHcSession(),
+      reason,
+      exec,
+    },
     attempt: 0,
     adopt: undefined,
   });
@@ -225,7 +297,7 @@ const reportNotice = async (
   notice: string,
 ): Promise<void> => {
   if (response === 'exit') {
-    await exitAfterRefusal(context, `${notice} This Pi exits.`);
+    await exitAfterNotice(context, `${notice} This Pi exits.`);
 
     return;
   }
