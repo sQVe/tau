@@ -1,3 +1,6 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { fauxProvider } from '@earendil-works/pi-ai';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import type {
@@ -29,6 +32,14 @@ export interface ClaimSessionOptions {
   reason?: SessionStartEvent['reason'];
 }
 
+export const agentDirectoryOf = (root: string): string => {
+  const agentDirectory = join(root, 'agent');
+
+  mkdirSync(agentDirectory, { recursive: true });
+
+  return agentDirectory;
+};
+
 export const startClaimSession = async (
   onTestFinished: Cleanup,
   options: ClaimSessionOptions,
@@ -43,7 +54,7 @@ export const startClaimSession = async (
     });
   };
 
-  const { session } = await createPiSession(onTestFinished, {
+  const { session, extensionsResult } = await createPiSession(onTestFinished, {
     cwd: options.cwd,
     agentDirectory: options.agentDirectory,
     providers: [fauxProvider()],
@@ -53,6 +64,10 @@ export const startClaimSession = async (
       ? {}
       : { sessionStartEvent: { type: 'session_start', reason: options.reason } }),
   });
+
+  if (extensionsResult.errors.length > 0) {
+    throw new Error(`Extensions failed to load: ${JSON.stringify(extensionsResult.errors)}`);
+  }
 
   const uiContext = {
     notify: (message: string, type?: string) => {

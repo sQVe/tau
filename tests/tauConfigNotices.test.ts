@@ -17,6 +17,7 @@ it('forgets config notices in the first session_start handler after the session 
   const ui: ConfigWarnings = { notify };
   const context = { ui } as unknown as ExtensionContext;
   const starts = fake.handlers.get('session_start') ?? [];
+  // Session lock, manager claim, then the notice reset.
   const reset = starts[2];
 
   const report = () => {

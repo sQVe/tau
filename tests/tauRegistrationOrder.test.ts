@@ -262,8 +262,18 @@ it('registers the manager claim as the second session_start handler', async () =
 
   const starts = registered.filter((entry) => entry.name === 'session_start');
 
-  expect(starts[0]?.stack).toContain('extensions/sessionLock/sessionLock.ts');
-  expect(starts[1]?.stack).toContain('extensions/managerClaim/managerClaim.ts');
+  const lockStart = requireRegistration(
+    registrationsFrom(starts, 'session_start', 'extensions/sessionLock/sessionLock.ts')[0],
+    'the session lock session start',
+  );
+
+  const claimStart = requireRegistration(
+    registrationsFrom(starts, 'session_start', 'extensions/managerClaim/managerClaim.ts')[0],
+    'the manager claim session start',
+  );
+
+  expect(starts.indexOf(lockStart)).toBe(0);
+  expect(starts.indexOf(claimStart)).toBe(1);
 });
 
 it('inbox closes before the lock frees', async ({ onTestFinished }) => {

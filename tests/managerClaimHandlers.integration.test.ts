@@ -1,15 +1,16 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, it, vi } from 'vitest';
 import type { TestContext } from 'vitest';
 
+import { claimPath } from '../src/extensions/managerClaim/fixtures/claim.js';
 import { releaseManagerClaim } from '../src/extensions/managerClaim/hold.js';
 import { readLiveLockHolder } from '../src/fileLock/fileLock.js';
 import { createTemporaryBareRoot, createTemporaryRepository } from './gitRepository.js';
 import { readLockOwnerRecord, writeLockOwnerRecord } from './lockOwnerRecord.js';
-import { startClaimSession } from './managerClaimSessionHarness.js';
+import { agentDirectoryOf, startClaimSession } from './managerClaimSessionHarness.js';
 import { shutdownSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
@@ -17,16 +18,6 @@ type Cleanup = TestContext['onTestFinished'];
 
 // These tests start real Pi sessions and holder processes.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
-
-const claimPath = (root: string): string => join(root, '.tau', 'manager', 'claim');
-
-const agentDirectoryOf = (root: string): string => {
-  const agentDirectory = join(root, 'agent');
-
-  mkdirSync(agentDirectory, { recursive: true });
-
-  return agentDirectory;
-};
 
 const startLiveHolder = (onTestFinished: Cleanup): number => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
@@ -71,6 +62,7 @@ it('keeps the claim across /new and /reload and frees it on quit', async ({ onTe
   await second.binding;
 
   expect(second.shutdowns).toEqual([]);
+  expect(second.notices).toEqual([]);
   expect(await readLockOwnerRecord(lockPath)).toEqual(held);
 
   await second.session.reload();
@@ -191,9 +183,12 @@ it('exits when the claim cannot be taken', async ({ onTestFinished }) => {
     agentDirectory: agentDirectoryOf(root),
   });
 
-  await vi.waitFor(() => {
-    expect(started.shutdowns).toEqual(['shutdown']);
-  });
+  await vi.waitFor(
+    () => {
+      expect(started.shutdowns, 'the session shuts down').toEqual(['shutdown']);
+    },
+    { timeout: 5000 },
+  );
 
   expect(started.laterCalls).toEqual([]);
   expect(started.notices).toHaveLength(1);
@@ -212,9 +207,12 @@ it('exits when the checkout Git config is malformed', async ({ onTestFinished })
     agentDirectory: agentDirectoryOf(root),
   });
 
-  await vi.waitFor(() => {
-    expect(started.shutdowns).toEqual(['shutdown']);
-  });
+  await vi.waitFor(
+    () => {
+      expect(started.shutdowns, 'the session shuts down').toEqual(['shutdown']);
+    },
+    { timeout: 5000 },
+  );
 
   expect(started.laterCalls).toEqual([]);
   expect(started.notices).toHaveLength(1);

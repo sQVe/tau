@@ -1,51 +1,28 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, it, vi } from 'vitest';
 import type { TestContext } from 'vitest';
 
+import { claimPath, claimState } from '../src/extensions/managerClaim/fixtures/claim.js';
 import { readLiveLockHolder } from '../src/fileLock/fileLock.js';
 import { get, kill, rm, run } from '../src/hc/hc.js';
 import { createTemporaryRepository } from './gitRepository.js';
 import type { HcSession } from './hcSessionHarness.js';
 import { startHcSession } from './hcSessionHarness.js';
 import { readLockOwnerRecord, writeLockOwnerRecord } from './lockOwnerRecord.js';
-import { startClaimSession } from './managerClaimSessionHarness.js';
+import { agentDirectoryOf, startClaimSession } from './managerClaimSessionHarness.js';
 import { shutdownSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
 type Cleanup = TestContext['onTestFinished'];
 
-interface HeldManagerClaim {
-  root: string;
-  release: () => Promise<void>;
-}
-
-interface ManagerClaimState {
-  held: HeldManagerClaim | undefined;
-}
-
 // These tests start real hc terminals, Pi sessions, and holder processes.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const onLinux = process.platform === 'linux';
-
-const stateKey = Symbol.for('tau.managerClaim.held');
-const sharedState = globalThis as { [stateKey]?: ManagerClaimState };
-
-const claimState = (): ManagerClaimState => {
-  const found = sharedState[stateKey];
-
-  if (found === undefined) {
-    throw new Error('The manager claim state is missing.');
-  }
-
-  return found;
-};
-
-const claimPath = (root: string): string => join(root, '.tau', 'manager', 'claim');
 
 const startTerminal = async (
   onTestFinished: Cleanup,
@@ -84,14 +61,6 @@ const stubHcEnvironment = (onTestFinished: Cleanup, hc: HcSession, terminal: str
   vi.stubEnv('HC_TERMINAL_ID', terminal);
 };
 
-const agentDirectoryOf = (hc: HcSession): string => {
-  const agentDirectory = join(hc.root, 'agent');
-
-  mkdirSync(agentDirectory, { recursive: true });
-
-  return agentDirectory;
-};
-
 it.skipIf(!onLinux)(
   "a second Pi in a claimed checkout exits and names the first one's terminal",
   async ({ onTestFinished }) => {
@@ -107,7 +76,7 @@ it.skipIf(!onLinux)(
     await waitForForeground(hc, terminal);
     stubHcEnvironment(onTestFinished, hc, terminal);
 
-    const agentDirectory = agentDirectoryOf(hc);
+    const agentDirectory = agentDirectoryOf(hc.root);
 
     const first = await startClaimSession(onTestFinished, { cwd: root, agentDirectory });
 
@@ -122,11 +91,18 @@ it.skipIf(!onLinux)(
 
     claimState().held = undefined;
 
+    onTestFinished(() => {
+      claimState().held = held;
+    });
+
     const second = await startClaimSession(onTestFinished, { cwd: root, agentDirectory });
 
-    await vi.waitFor(() => {
-      expect(second.shutdowns).toEqual(['shutdown']);
-    });
+    await vi.waitFor(
+      () => {
+        expect(second.shutdowns, 'the second session shuts down').toEqual(['shutdown']);
+      },
+      { timeout: 5000 },
+    );
 
     expect(second.laterCalls).toEqual([]);
     expect(second.notices).toHaveLength(1);
@@ -135,8 +111,6 @@ it.skipIf(!onLinux)(
     expect(await readLockOwnerRecord(lockPath)).toEqual(before);
 
     await shutdownSession(second.session);
-
-    claimState().held = held;
   },
 );
 
@@ -178,6 +152,7 @@ it.skipIf(!onLinux).for(takeoverCases)(
       pid: child.pid ?? 0,
       checkout: root,
       terminal,
+      hcSession: hc.environment['HC_SESSION'],
       token: 'old',
     });
 
@@ -185,7 +160,7 @@ it.skipIf(!onLinux).for(takeoverCases)(
 
     const started = await startClaimSession(onTestFinished, {
       cwd: root,
-      agentDirectory: agentDirectoryOf(hc),
+      agentDirectory: agentDirectoryOf(hc.root),
     });
 
     await started.binding;
