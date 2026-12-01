@@ -12,7 +12,12 @@ import { askRecordPath, updateHiddenAskRecord, writeAskRecord } from '../record.
 import type { ChangeAskOptions, HiddenAskRecord, HiddenAskRecordChange } from '../record.js';
 import type { StartFence, StartFenceCompletion } from '../startFence/startFence.js';
 import type { AskRequest, AskResult } from './ask.js';
-import { askDeadlineDetail, askRecordOutcome } from './askDecision.js';
+import {
+  askDeadlineDetail,
+  askEndedDetail,
+  askEndOutcome,
+  askRecordOutcome,
+} from './askDecision.js';
 import { askWaitStep } from './askWaitDecision.js';
 
 interface HiddenAskLaunch {
@@ -90,10 +95,6 @@ const askDeadlineReason =
 
 export const askEndedReason =
   'The architect ended without sending an answer. Call architect open to talk to it.';
-
-export const askEndedDetail = 'The ask ended without sending an answer.';
-
-export const askEndedFailureDetail = 'The ask terminal failed before the architect answered.';
 
 export const askFailedReason =
   'The ask terminal failed before the architect answered. Call architect open instead.';
@@ -482,10 +483,7 @@ const settleEnded = async (
   exitSignal: number | null,
   options: ChangeAskOptions,
 ): Promise<AskResult> => {
-  const stoppedBySignal = exitSignal !== null;
-  const nonZeroExit = exitCode !== null && exitCode !== 0;
-  const failed = stoppedBySignal || nonZeroExit;
-  const detail = failed ? askEndedFailureDetail : askEndedDetail;
+  const { failed, detail } = askEndOutcome({ kind: 'exited', exitCode, exitSignal });
 
   const changed = await updateHiddenAskRecord(
     request.root,
@@ -532,6 +530,14 @@ const askWaitResults = (
   let current = waited;
   let finished = false;
 
+  const finish = async (
+    settleResult: () => Promise<AskResult>,
+  ): Promise<IteratorResult<AskResult | undefined>> => {
+    finished = true;
+
+    return { done: false, value: await settleResult() };
+  };
+
   const next = async (): Promise<IteratorResult<AskResult | undefined>> => {
     if (finished) {
       return { done: true, value: undefined };
@@ -540,53 +546,28 @@ const askWaitResults = (
     const step = askWaitStep(current, Date.now(), started.deadline);
 
     if (step.kind === 'exited') {
-      finished = true;
+      const exitCode = current.exit_code ?? null;
+      const exitSignal = current.signal ?? null;
 
-      const result = await settleEnded(
-        request,
-        askId,
-        current.exit_code ?? null,
-        current.signal ?? null,
-        options,
-      );
-
-      return { done: false, value: result };
+      return finish(() => settleEnded(request, askId, exitCode, exitSignal, options));
     }
 
     if (step.kind === 'timeout') {
-      finished = true;
-
-      const result = await settleTimeout(request, started, terminal, settle, options);
-
-      return { done: false, value: result };
+      return finish(() => settleTimeout(request, started, terminal, settle, options));
     }
 
     const retry = await askRetryDelay(request.hc.signal);
 
     if (retry.kind === 'aborted') {
-      finished = true;
-
-      const result = await settleWaitFailure(
-        request,
-        started,
-        fence,
-        terminal,
-        settle,
-        retry.error,
-        options,
+      return finish(() =>
+        settleWaitFailure(request, started, fence, terminal, settle, retry.error, options),
       );
-
-      return { done: false, value: result };
     }
 
     const deadlineStep = askWaitStep(undefined, Date.now(), started.deadline);
 
     if (deadlineStep.kind !== 'waitAgain') {
-      finished = true;
-
-      const result = await settleTimeout(request, started, terminal, settle, options);
-
-      return { done: false, value: result };
+      return finish(() => settleTimeout(request, started, terminal, settle, options));
     }
 
     try {
@@ -594,19 +575,9 @@ const askWaitResults = (
 
       return { done: false, value: undefined };
     } catch (error) {
-      finished = true;
-
-      const result = await settleWaitFailure(
-        request,
-        started,
-        fence,
-        terminal,
-        settle,
-        error,
-        options,
+      return finish(() =>
+        settleWaitFailure(request, started, fence, terminal, settle, error, options),
       );
-
-      return { done: false, value: result };
     }
   };
 

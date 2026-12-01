@@ -17,7 +17,7 @@ import {
 } from '../record.js';
 import type { HiddenAskRecord, LiveAskRecord } from '../record.js';
 import type * as RecordModule from '../record.js';
-import { askEndedDetail } from './askHiddenRun.js';
+import { askEndedDetail, askEndedFailureDetail } from './askDecision.js';
 import { askModePrompt, registerAskMode } from './askMode.js';
 
 vi.mock(import('../record.js'), { spy: true });
@@ -158,6 +158,25 @@ it('ask mode fails a running ask and shuts down when its run settles without an 
   expect(await readAskRecordAt(path)).toMatchObject({
     status: 'failed',
     detail: askEndedDetail,
+  });
+});
+
+it('ask mode fails a running ask with the failure detail and shuts down when its run is aborted', async ({
+  onTestFinished,
+}) => {
+  const { directory, path } = await askFile(onTestFinished);
+  const fake = fakeExtensionApi();
+  const shutdown = vi.fn<() => void>();
+
+  registerAskMode(fake.pi, () => directory, path);
+
+  await fake.handler('agent_settled')({ aborted: true }, { shutdown, cwd: directory } as never);
+
+  expect(shutdown).toHaveBeenCalledTimes(1);
+
+  expect(await readAskRecordAt(path)).toMatchObject({
+    status: 'failed',
+    detail: askEndedFailureDetail,
   });
 });
 

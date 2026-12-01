@@ -10,10 +10,9 @@ import { askRecordPath, readAskRecord, readAskRecords, writeAskRecord } from '..
 import { acquireStartFence } from '../startFence/startFence.js';
 import { askArchitect } from './ask.js';
 import type { AskRequest } from './ask.js';
+import { askEndedDetail, askEndedFailureDetail } from './askDecision.js';
 import {
   askDeadlineSeconds,
-  askEndedDetail,
-  askEndedFailureDetail,
   askEndedReason,
   askFailedReason,
   askKeptClaimMessage,
@@ -31,6 +30,13 @@ import {
   startFake,
   statuses,
 } from './fixtures/askHarness.js';
+
+vi.mock(import('node:timers/promises'), async (importOriginal) => {
+  const original = await importOriginal();
+  const { globalTimerDelay } = await import('../../../../tests/timerFake.js');
+
+  return { ...original, setTimeout: globalTimerDelay };
+});
 
 const flushMicrotasks = (): Promise<void> =>
   new Promise((resolve) => {
@@ -422,6 +428,7 @@ it('fails the ask when the second wait is rejected', async ({ onTestFinished: cl
 
   const { root } = await setup(cleanup);
   const hc = startFake();
+  const firstWait = Promise.withResolvers<undefined>();
   const secondWait = Promise.withResolvers<undefined>();
   const waitFailure = new Error('The second wait failed.');
   let waits = 0;
@@ -433,6 +440,8 @@ it('fails the ask when the second wait is rejected', async ({ onTestFinished: cl
       waits += 1;
 
       if (waits === 1) {
+        firstWait.resolve(undefined);
+
         return succeededResult(endedWait('t-ask', true, 0, null, 'status'));
       }
 
@@ -446,6 +455,8 @@ it('fails the ask when the second wait is rejected', async ({ onTestFinished: cl
 
   const result = ask({ ...hc, exec }, root);
 
+  await firstWait.promise;
+  await flushMicrotasks();
   await vi.advanceTimersByTimeAsync(askRetryDelayMilliseconds);
   await secondWait.promise;
 

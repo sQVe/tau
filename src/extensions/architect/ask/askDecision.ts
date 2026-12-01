@@ -42,6 +42,15 @@ export interface StaleAskFacts {
 
 export type AskTransition = 'allowed' | 'refused';
 
+export type AskEndFacts =
+  | { kind: 'exited'; exitCode: number | null; exitSignal: number | null }
+  | { kind: 'settled'; aborted: boolean };
+
+export interface AskEndOutcome {
+  failed: boolean;
+  detail: string;
+}
+
 export const askStartingReason = 'The architect is starting. Ask again shortly.';
 
 // A settled hidden ask is final, so only a running record may change.
@@ -121,6 +130,24 @@ export const askRoute = (facts: AskRouteFacts): AskRoute => {
 };
 
 export const askDeadlineDetail = 'The ask reached its deadline before the architect answered.';
+
+export const askEndedDetail = 'The ask ended without sending an answer.';
+
+export const askEndedFailureDetail = 'The ask terminal failed before the architect answered.';
+
+const exitFailed = (exitCode: number | null, exitSignal: number | null): boolean => {
+  const nonZeroExit = exitCode !== null && exitCode !== 0;
+
+  return exitSignal !== null || nonZeroExit;
+};
+
+// A signaled or non-zero exit, or an aborted run, failed. Any other end only lacks an answer.
+export const askEndOutcome = (facts: AskEndFacts): AskEndOutcome => {
+  const failed =
+    facts.kind === 'settled' ? facts.aborted : exitFailed(facts.exitCode, facts.exitSignal);
+
+  return { failed, detail: failed ? askEndedFailureDetail : askEndedDetail };
+};
 
 export const askDeadlineAction = (facts: AskDeadlineFacts): AskDeadlineAction =>
   facts.now >= facts.deadline ? 'expire' : 'wait';

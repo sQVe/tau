@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import { sessionContext } from '../../../tests/architectSessionContext.js';
 import { createTemporaryRepository } from '../../../tests/gitRepository.js';
 import { createHcFake } from '../../../tests/hcFake.js';
 import {
@@ -24,7 +25,6 @@ import { holdAskLock, readArchitectOwner } from './fixtures/toolHarness.js';
 import {
   endOptions,
   hcRuntime,
-  sessionContext,
   stubArchitect,
   visibleArchitect,
 } from './fixtures/visibleSession.js';

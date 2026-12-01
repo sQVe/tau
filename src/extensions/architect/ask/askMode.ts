@@ -13,7 +13,7 @@ import {
 import { isQueuedHandover } from '../queuedHandover.js';
 import { readAskRecordAt, updateHiddenAskRecordAt } from '../record.js';
 import type { AskRecord } from '../record.js';
-import { askEndedDetail } from './askHiddenRun.js';
+import { askEndOutcome } from './askDecision.js';
 
 export const askModePrompt = (record: AskRecord, recordPath: string): string =>
   `You answer one ask from the lead: "${record.question}". The lead terminal is ${record.leadTerminal}. The ask record is ${recordPath}. Answer only this ask, and ignore other ask messages in the inbox. Answer the question, update the ticket if the answer changes it, then send the answer to the lead with handover send. End your turn after the send. If you need the user, send "Open the architect: <reason>" instead.`;
@@ -60,7 +60,7 @@ export const registerAskMode = (
     return refusal === undefined ? undefined : { block: true, reason: refusal };
   });
 
-  pi.on('agent_settled', async (_event, context) => {
+  pi.on('agent_settled', async (event, context) => {
     const checkout = checkoutOf();
 
     if (checkout === undefined) {
@@ -73,10 +73,12 @@ export const registerAskMode = (
       return;
     }
 
+    const { detail } = askEndOutcome({ kind: 'settled', aborted: event.aborted });
+
     const change = await updateHiddenAskRecordAt(checkout, recordPath, (current) => ({
       ...current,
       status: 'failed',
-      detail: askEndedDetail,
+      detail,
     }));
 
     if (change?.changed === true) {
