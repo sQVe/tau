@@ -1,19 +1,19 @@
 import { expect, it } from 'vitest';
 
 import {
-  decideClaimFailure,
+  decideClaimResponse,
   decideClaimShutdown,
   decideClaimStart,
-  decideRefusedStart,
+  decideRefusedHolder,
   isClaimEligible,
 } from './claimDecision.js';
 import type {
-  ClaimFailurePlan,
+  ClaimResponse,
   ClaimShutdownPlan,
   ClaimStartFacts,
   ClaimStartPlan,
   HolderTerminalFact,
-  RefusedStartPlan,
+  RefusedHolderPlan,
   StartReason,
 } from './claimDecision.js';
 
@@ -34,109 +34,80 @@ const startTable: { name: string; facts: ClaimStartFacts; expected: ClaimStartPl
   {
     name: 'skips outside a repository',
     facts: { root: undefined, heldRoot: undefined },
-    expected: 'skip',
+    expected: { kind: 'skip' },
   },
   {
     name: 'takes the claim when none is held',
     facts: { root: '/repo', heldRoot: undefined },
-    expected: 'take',
+    expected: { kind: 'take', root: '/repo' },
   },
   {
     name: 'keeps its own claim',
     facts: { root: '/repo', heldRoot: '/repo' },
-    expected: 'keep',
+    expected: { kind: 'keep' },
   },
   {
     name: 'keeps its claim outside a repository',
     facts: { root: undefined, heldRoot: '/repo' },
-    expected: 'keep',
+    expected: { kind: 'keep' },
   },
   {
     name: "keeps another checkout's claim",
     facts: { root: '/other', heldRoot: '/repo' },
-    expected: 'keep-elsewhere',
+    expected: { kind: 'keep-elsewhere', root: '/other' },
   },
 ];
 
 it.for(startTable)('decides a claim start: $name', ({ facts, expected }) => {
-  expect(decideClaimStart(facts)).toBe(expected);
+  expect(decideClaimStart(facts)).toEqual(expected);
 });
 
-const startReasons: StartReason[] = ['startup', 'reload', 'new', 'resume', 'fork'];
-
-const terminalFacts: {
+const holderTable: {
   name: string;
   terminal: HolderTerminalFact;
-  newSessionPlan: RefusedStartPlan;
-  laterPlan: RefusedStartPlan;
+  expected: RefusedHolderPlan;
 }[] = [
   {
     name: 'live Pi in the checkout',
     terminal: { kind: 'read', runsPi: true, sameCheckout: true },
-    newSessionPlan: 'exit',
-    laterPlan: 'warn',
+    expected: 'refuse',
   },
   {
     name: 'no terminal',
     terminal: { kind: 'none' },
-    newSessionPlan: 'exit',
-    laterPlan: 'warn',
+    expected: 'refuse',
   },
   {
     name: 'not Pi',
     terminal: { kind: 'read', runsPi: false, sameCheckout: true },
-    newSessionPlan: 'take-over',
-    laterPlan: 'take-over',
+    expected: 'take-over',
   },
   {
     name: 'Pi in another checkout',
     terminal: { kind: 'read', runsPi: true, sameCheckout: false },
-    newSessionPlan: 'take-over',
-    laterPlan: 'take-over',
+    expected: 'take-over',
   },
   {
     name: 'gone',
     terminal: { kind: 'read', runsPi: false, sameCheckout: false },
-    newSessionPlan: 'take-over',
-    laterPlan: 'take-over',
-  },
-  {
-    name: 'read failed',
-    terminal: { kind: 'read-failed' },
-    newSessionPlan: 'exit-failed',
-    laterPlan: 'warn-failed',
+    expected: 'take-over',
   },
 ];
 
+it.for(holderTable)('decides a refused holder: $name', ({ terminal, expected }) => {
+  expect(decideRefusedHolder(terminal)).toBe(expected);
+});
+
+const startReasons: StartReason[] = ['startup', 'reload', 'new', 'resume', 'fork'];
+
 const isNewSession = (reason: StartReason): boolean => reason === 'startup' || reason === 'resume';
 
-const refusedTable: {
-  reason: StartReason;
-  name: string;
-  terminal: HolderTerminalFact;
-  expected: RefusedStartPlan;
-}[] = startReasons.flatMap((reason) =>
-  terminalFacts.map(({ name, terminal, newSessionPlan, laterPlan }) => ({
-    reason,
-    name,
-    terminal,
-    expected: isNewSession(reason) ? newSessionPlan : laterPlan,
-  })),
+const responseTable: { reason: StartReason; expected: ClaimResponse }[] = startReasons.map(
+  (reason) => ({ reason, expected: isNewSession(reason) ? 'exit' : 'warn' }),
 );
 
-it.for(refusedTable)(
-  'decides a refused start: $reason with $name',
-  ({ reason, terminal, expected }) => {
-    expect(decideRefusedStart({ reason, terminal })).toBe(expected);
-  },
-);
-
-const failureTable: { reason: StartReason; expected: ClaimFailurePlan }[] = startReasons.map(
-  (reason) => ({ reason, expected: isNewSession(reason) ? 'exit-failed' : 'warn-failed' }),
-);
-
-it.for(failureTable)('decides a claim failure on $reason', ({ reason, expected }) => {
-  expect(decideClaimFailure(reason)).toBe(expected);
+it.for(responseTable)('decides a claim response on $reason', ({ reason, expected }) => {
+  expect(decideClaimResponse(reason)).toBe(expected);
 });
 
 const shutdownTable: { reason: string; expected: ClaimShutdownPlan }[] = [

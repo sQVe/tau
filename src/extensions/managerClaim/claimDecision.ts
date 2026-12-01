@@ -10,21 +10,19 @@ export interface ClaimStartFacts {
   heldRoot: string | undefined;
 }
 
-export type ClaimStartPlan = 'skip' | 'keep' | 'keep-elsewhere' | 'take';
+export type ClaimStartPlan =
+  | { kind: 'skip' }
+  | { kind: 'keep' }
+  | { kind: 'keep-elsewhere'; root: string }
+  | { kind: 'take'; root: string };
 
 export type HolderTerminalFact =
   | { kind: 'none' }
-  | { kind: 'read-failed' }
   | { kind: 'read'; runsPi: boolean; sameCheckout: boolean };
 
-export interface RefusedStartFacts {
-  reason: StartReason;
-  terminal: HolderTerminalFact;
-}
+export type RefusedHolderPlan = 'take-over' | 'refuse';
 
-export type RefusedStartPlan = 'take-over' | 'exit' | 'warn' | 'exit-failed' | 'warn-failed';
-
-export type ClaimFailurePlan = 'exit-failed' | 'warn-failed';
+export type ClaimResponse = 'exit' | 'warn';
 
 export type ClaimShutdownPlan = 'release' | 'keep';
 
@@ -41,13 +39,13 @@ const isNewSession = (reason: StartReason): boolean => reason === 'startup' || r
 export const decideClaimStart = ({ root, heldRoot }: ClaimStartFacts): ClaimStartPlan => {
   if (heldRoot !== undefined) {
     if (root === undefined || root === heldRoot) {
-      return 'keep';
+      return { kind: 'keep' };
     }
 
-    return 'keep-elsewhere';
+    return { kind: 'keep-elsewhere', root };
   }
 
-  return root === undefined ? 'skip' : 'take';
+  return root === undefined ? { kind: 'skip' } : { kind: 'take', root };
 };
 
 const holderIsLive = (terminal: HolderTerminalFact): boolean => {
@@ -55,23 +53,14 @@ const holderIsLive = (terminal: HolderTerminalFact): boolean => {
     return true;
   }
 
-  return terminal.kind === 'read' && terminal.runsPi && terminal.sameCheckout;
+  return terminal.runsPi && terminal.sameCheckout;
 };
 
-export const decideRefusedStart = ({ reason, terminal }: RefusedStartFacts): RefusedStartPlan => {
-  if (terminal.kind === 'read-failed') {
-    return isNewSession(reason) ? 'exit-failed' : 'warn-failed';
-  }
+export const decideRefusedHolder = (terminal: HolderTerminalFact): RefusedHolderPlan =>
+  holderIsLive(terminal) ? 'refuse' : 'take-over';
 
-  if (holderIsLive(terminal)) {
-    return isNewSession(reason) ? 'exit' : 'warn';
-  }
-
-  return 'take-over';
-};
-
-export const decideClaimFailure = (reason: StartReason): ClaimFailurePlan =>
-  isNewSession(reason) ? 'exit-failed' : 'warn-failed';
+export const decideClaimResponse = (reason: StartReason): ClaimResponse =>
+  isNewSession(reason) ? 'exit' : 'warn';
 
 export const decideClaimShutdown = (reason: string): ClaimShutdownPlan =>
   reason === 'quit' ? 'release' : 'keep';

@@ -8,21 +8,21 @@ import { errorMessage } from '../../errors.js';
 import { holdFileLock } from '../../fileLock/fileLock.js';
 import type { LiveLockHolder } from '../../fileLock/fileLock.js';
 import { isGitRepository } from '../../git.js';
-import { currentTerminalAddress, get, HcError } from '../../hc/hc.js';
-import type { HcTerminal } from '../../hc/hc.js';
+import { currentTerminalAddress, readForeground } from '../../hc/hc.js';
+import type { HcForeground } from '../../hc/hc.js';
 import { piArgv } from '../../piStart/piStart.js';
 import { currentRole } from '../../role/role.js';
 import { isRecord } from '../../schema/schema.js';
 import { describeSessionHolder, exitAfterRefusal } from '../../sessionLock/sessionLock.js';
 import { ensureTauDirectory, findTauRoot } from '../../tauDirectory.js';
 import {
-  decideClaimFailure,
+  decideClaimResponse,
   decideClaimShutdown,
   decideClaimStart,
-  decideRefusedStart,
+  decideRefusedHolder,
   isClaimEligible,
 } from './claimDecision.js';
-import type { ClaimFailurePlan, HolderTerminalFact, StartReason } from './claimDecision.js';
+import type { ClaimResponse, HolderTerminalFact, StartReason } from './claimDecision.js';
 
 interface HeldManagerClaim {
   root: string;
@@ -33,25 +33,27 @@ interface ManagerClaimState {
   held: HeldManagerClaim | undefined;
 }
 
-interface HolderTerminalRead {
-  fact: HolderTerminalFact;
-  error: unknown;
-}
-
-type ClaimAttempt =
-  | { kind: 'held'; release: () => Promise<void> }
-  | { kind: 'refused'; plan: 'exit' | 'warn'; holder: LiveLockHolder | undefined }
-  | { kind: 'failed'; plan: ClaimFailurePlan; error: unknown };
-
-interface ClaimAttemptContext {
+interface ClaimLockRequest {
   root: string;
   lockPath: string;
-  reason: StartReason;
-  exec: Exec;
   terminal: string | undefined;
+  exec: Exec;
+}
+
+interface ClaimAttempt {
+  request: ClaimLockRequest;
   attempt: number;
   adopt: string | undefined;
 }
+
+type ClaimAttemptResult =
+  | { kind: 'held'; release: () => Promise<void> }
+  | { kind: 'refused'; holder: LiveLockHolder | undefined }
+  | { kind: 'failed'; error: unknown };
+
+type HolderTerminalRead =
+  | { kind: 'fact'; fact: HolderTerminalFact }
+  | { kind: 'read-failed'; error: unknown };
 
 const claimAttemptLimit = 3;
 
@@ -93,14 +95,6 @@ const claimRoot = async (cwd: string): Promise<string | undefined> => {
   return realpath(await findTauRoot(cwd, 'manager claim'));
 };
 
-const isForegroundCheckout = async (cwd: string, root: string): Promise<boolean> => {
-  if (!(await isGitRepository(cwd))) {
-    return false;
-  }
-
-  return (await realpath(await findTauRoot(cwd, 'manager claim'))) === root;
-};
-
 const classifyHolderTerminal = async (
   exec: Exec,
   root: string,
@@ -109,87 +103,73 @@ const classifyHolderTerminal = async (
   const address = holder?.terminal;
 
   if (address === undefined) {
-    return { fact: { kind: 'none' }, error: undefined };
+    return { kind: 'fact', fact: { kind: 'none' } };
   }
 
-  let terminal: HcTerminal;
+  let foreground: HcForeground | undefined;
 
   try {
-    terminal = await get({ exec, cwd: root }, address, { timeout: 5000 });
+    foreground = await readForeground({ exec, cwd: root }, address, { timeout: 5000 });
   } catch (error) {
-    if (error instanceof HcError && error.kind === 'not_found') {
-      return { fact: { kind: 'read', runsPi: false, sameCheckout: false }, error: undefined };
-    }
-
-    return { fact: { kind: 'read-failed' }, error };
+    return { kind: 'read-failed', error };
   }
 
-  const { foreground } = terminal;
-
-  if (foreground === undefined || foreground === null) {
-    return { fact: { kind: 'read', runsPi: false, sameCheckout: false }, error: undefined };
+  if (foreground === undefined) {
+    return { kind: 'fact', fact: { kind: 'read', runsPi: false, sameCheckout: false } };
   }
 
   const runsPi = piArgv(foreground.argv) !== undefined;
-  const sameCheckout = await isForegroundCheckout(foreground.cwd, root);
+  const sameCheckout = (await claimRoot(foreground.cwd)) === root;
 
-  return { fact: { kind: 'read', runsPi, sameCheckout }, error: undefined };
+  return { kind: 'fact', fact: { kind: 'read', runsPi, sameCheckout } };
 };
 
-const attemptManagerClaim = async (context: ClaimAttemptContext): Promise<ClaimAttempt> => {
-  if (context.attempt >= claimAttemptLimit) {
+const attemptManagerClaim = async (attempt: ClaimAttempt): Promise<ClaimAttemptResult> => {
+  if (attempt.attempt >= claimAttemptLimit) {
     throw new Error(
-      `The manager claim of ${context.root} changed holders ${String(claimAttemptLimit)} times in a row.`,
+      `The manager claim of ${attempt.request.root} changed holders ${String(claimAttemptLimit)} times in a row.`,
     );
   }
 
+  const { request } = attempt;
+
   const acquired = await holdFileLock({
-    lockPath: context.lockPath,
-    checkout: context.root,
-    terminal: context.terminal,
-    ...(context.adopt === undefined ? {} : { adopt: context.adopt }),
+    lockPath: request.lockPath,
+    checkout: request.root,
+    terminal: request.terminal,
+    ...(attempt.adopt === undefined ? {} : { adopt: attempt.adopt }),
   });
 
   if (acquired.kind === 'held') {
     return { kind: 'held', release: acquired.release };
   }
 
-  const retried = { ...context, attempt: context.attempt + 1, adopt: undefined };
+  const retried = { ...attempt, attempt: attempt.attempt + 1, adopt: undefined };
 
-  if (context.adopt !== undefined) {
+  if (attempt.adopt !== undefined) {
     return attemptManagerClaim(retried);
   }
 
-  const read = await classifyHolderTerminal(context.exec, context.root, acquired.holder);
-  const plan = decideRefusedStart({ reason: context.reason, terminal: read.fact });
+  const terminal = await classifyHolderTerminal(request.exec, request.root, acquired.holder);
 
-  if (plan === 'take-over') {
+  if (terminal.kind === 'read-failed') {
+    return { kind: 'failed', error: terminal.error };
+  }
+
+  if (decideRefusedHolder(terminal.fact) === 'take-over') {
     return attemptManagerClaim({ ...retried, adopt: acquired.holder?.token });
   }
 
-  if (plan === 'exit' || plan === 'warn') {
-    return { kind: 'refused', plan, holder: acquired.holder };
-  }
-
-  return {
-    kind: 'failed',
-    plan,
-    error: read.error ?? new Error('The manager claim holder could not be read.'),
-  };
+  return { kind: 'refused', holder: acquired.holder };
 };
 
-const takeManagerClaim = async (
+const takeManagerClaim = (
   root: string,
   lockPath: string,
-  reason: StartReason,
   exec: Exec,
-): Promise<ClaimAttempt> =>
+): Promise<ClaimAttemptResult> =>
   attemptManagerClaim({
-    root,
-    lockPath,
-    reason,
-    exec,
-    terminal: currentTerminalAddress(),
+    request: { root, lockPath, terminal: currentTerminalAddress(), exec },
     attempt: 0,
     adopt: undefined,
   });
@@ -199,21 +179,29 @@ const endSentence = (text: string): string => (/[.!?]$/u.test(text) ? text : `${
 const failureNotice = (subject: string, error: unknown): string =>
   `Manager claim failed for ${subject}: ${endSentence(errorMessage(error))}`;
 
-const reportRefusal = async (
-  plan: 'exit' | 'warn',
+const reportNotice = async (
+  response: ClaimResponse,
   context: ExtensionContext,
-  root: string,
-  holder: LiveLockHolder | undefined,
+  notice: string,
 ): Promise<void> => {
-  const notice = `Checkout ${root} already has a manager: ${describeSessionHolder(holder)}.`;
-
-  if (plan === 'exit') {
+  if (response === 'exit') {
     await exitAfterRefusal(context, `${notice} This Pi exits.`);
 
     return;
   }
 
   context.ui.notify(`${notice} This session holds no manager claim.`, 'warning');
+};
+
+const reportRefusal = async (
+  reason: StartReason,
+  context: ExtensionContext,
+  root: string,
+  holder: LiveLockHolder | undefined,
+): Promise<void> => {
+  const notice = `Checkout ${root} already has a manager: ${describeSessionHolder(holder)}.`;
+
+  await reportNotice(decideClaimResponse(reason), context, notice);
 };
 
 const reportFailure = async (
@@ -222,21 +210,13 @@ const reportFailure = async (
   subject: string,
   error: unknown,
 ): Promise<void> => {
-  const notice = failureNotice(subject, error);
-
-  if (decideClaimFailure(reason) === 'exit-failed') {
-    await exitAfterRefusal(context, `${notice} This Pi exits.`);
-
-    return;
-  }
-
-  context.ui.notify(`${notice} This session holds no manager claim.`, 'warning');
+  await reportNotice(decideClaimResponse(reason), context, failureNotice(subject, error));
 };
 
-const reportKeepElsewhere = (context: ExtensionContext, root: string | undefined): void => {
+const reportKeepElsewhere = (context: ExtensionContext, root: string): void => {
   const heldRoot = state.held?.root;
 
-  if (heldRoot === undefined || root === undefined) {
+  if (heldRoot === undefined) {
     return;
   }
 
@@ -267,35 +247,35 @@ export const claimManagerOnStart = async (
 
   const plan = decideClaimStart({ root, heldRoot: state.held?.root });
 
-  if (plan === 'keep-elsewhere') {
-    reportKeepElsewhere(context, root);
+  if (plan.kind === 'keep-elsewhere') {
+    reportKeepElsewhere(context, plan.root);
 
     return;
   }
 
-  if (plan !== 'take' || root === undefined) {
+  if (plan.kind !== 'take') {
     return;
   }
 
   try {
-    const directory = await ensureTauDirectory(root, 'manager');
-    const attempt = await takeManagerClaim(root, join(directory, 'claim'), event.reason, exec);
+    const directory = await ensureTauDirectory(plan.root, 'manager');
+    const attempt = await takeManagerClaim(plan.root, join(directory, 'claim'), exec);
 
     if (attempt.kind === 'held') {
-      state.held = { root, release: attempt.release };
+      state.held = { root: plan.root, release: attempt.release };
 
       return;
     }
 
     if (attempt.kind === 'refused') {
-      await reportRefusal(attempt.plan, context, root, attempt.holder);
+      await reportRefusal(event.reason, context, plan.root, attempt.holder);
 
       return;
     }
 
-    await reportFailure(event.reason, context, root, attempt.error);
+    await reportFailure(event.reason, context, plan.root, attempt.error);
   } catch (error) {
-    await reportFailure(event.reason, context, root, error);
+    await reportFailure(event.reason, context, plan.root, error);
   }
 };
 

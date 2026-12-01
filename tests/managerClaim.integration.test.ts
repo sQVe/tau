@@ -3,20 +3,17 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { fauxProvider } from '@earendil-works/pi-ai';
-import { SessionManager } from '@earendil-works/pi-coding-agent';
-import type { ExtensionAPI, ExtensionUIContext } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
 import type { TestContext } from 'vitest';
 
-import managerClaimExtension from '../src/extensions/managerClaim/managerClaim.js';
 import { readLiveLockHolder } from '../src/fileLock/fileLock.js';
 import { get, kill, rm, run } from '../src/hc/hc.js';
 import { createTemporaryRepository } from './gitRepository.js';
 import type { HcSession } from './hcSessionHarness.js';
 import { startHcSession } from './hcSessionHarness.js';
 import { readLockOwnerRecord, writeLockOwnerRecord } from './lockOwnerRecord.js';
-import { createPiSession, shutdownSession } from './piSession.js';
+import { startClaimSession } from './managerClaimSessionHarness.js';
+import { shutdownSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
 type Cleanup = TestContext['onTestFinished'];
@@ -28,14 +25,6 @@ interface HeldManagerClaim {
 
 interface ManagerClaimState {
   held: HeldManagerClaim | undefined;
-}
-
-interface ClaimSession {
-  session: Awaited<ReturnType<typeof createPiSession>>['session'];
-  binding: Promise<void>;
-  notices: { message: string; type: string | undefined }[];
-  shutdowns: string[];
-  laterCalls: string[];
 }
 
 const onLinux = process.platform === 'linux';
@@ -54,46 +43,6 @@ const claimState = (): ManagerClaimState => {
 };
 
 const claimPath = (root: string): string => join(root, '.tau', 'manager', 'claim');
-
-const startClaimSession = async (
-  onTestFinished: Cleanup,
-  options: { cwd: string; agentDirectory: string },
-): Promise<ClaimSession> => {
-  const notices: ClaimSession['notices'] = [];
-  const shutdowns: string[] = [];
-  const laterCalls: string[] = [];
-
-  const laterExtension = (pi: ExtensionAPI): void => {
-    pi.on('session_start', () => {
-      laterCalls.push('session_start');
-    });
-  };
-
-  const { session } = await createPiSession(onTestFinished, {
-    cwd: options.cwd,
-    agentDirectory: options.agentDirectory,
-    providers: [fauxProvider()],
-    extensionFactories: [managerClaimExtension, laterExtension],
-    sessionManager: SessionManager.inMemory(options.cwd),
-  });
-
-  const uiContext = {
-    notify: (message: string, type?: string) => {
-      notices.push({ message, type });
-    },
-  } as unknown as ExtensionUIContext;
-
-  const binding = session.bindExtensions({
-    uiContext,
-    mode: 'tui',
-    shutdownHandler: () => {
-      shutdowns.push('shutdown');
-    },
-    onError: () => undefined,
-  });
-
-  return { session, binding, notices, shutdowns, laterCalls };
-};
 
 const startTerminal = async (
   onTestFinished: Cleanup,
@@ -189,9 +138,24 @@ it.skipIf(!onLinux)(
   60_000,
 );
 
-it.skipIf(!onLinux)(
-  'takes over a claim whose terminal runs no Pi',
-  async ({ onTestFinished }) => {
+const takeoverCases: {
+  name: string;
+  retire: (hc: HcSession, terminal: string) => Promise<void>;
+}[] = [
+  { name: 'a claim whose terminal runs no Pi', retire: async () => undefined },
+  {
+    name: 'a claim whose terminal is gone',
+    retire: async (hc, terminal) => {
+      await kill(hc.runtime, terminal);
+      await rm(hc.runtime, terminal);
+    },
+  },
+];
+
+it.skipIf(!onLinux).for(takeoverCases)(
+  'takes over $name',
+  { timeout: 60_000 },
+  async ({ retire }, { onTestFinished }) => {
     const hc = await startHcSession(onTestFinished);
     const root = await createTemporaryRepository(onTestFinished);
     const terminal = await startTerminal(onTestFinished, hc, ['sleep', '60'], root);
@@ -216,50 +180,7 @@ it.skipIf(!onLinux)(
       token: 'old',
     });
 
-    const started = await startClaimSession(onTestFinished, {
-      cwd: root,
-      agentDirectory: agentDirectoryOf(hc),
-    });
-
-    await started.binding;
-
-    expect(started.shutdowns).toEqual([]);
-    expect(started.notices).toEqual([]);
-    expect(await readLiveLockHolder(lockPath)).toMatchObject({ pid: process.pid });
-    expect((await readLockOwnerRecord(lockPath))?.['token']).not.toBe('old');
-  },
-  60_000,
-);
-
-it.skipIf(!onLinux)(
-  'takes over a claim whose terminal is gone',
-  async ({ onTestFinished }) => {
-    const hc = await startHcSession(onTestFinished);
-    const root = await createTemporaryRepository(onTestFinished);
-    const terminal = await startTerminal(onTestFinished, hc, ['sleep', '60'], root);
-
-    await waitForForeground(hc, terminal);
-    stubHcEnvironment(onTestFinished, hc, terminal);
-
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-      stdio: 'ignore',
-    });
-
-    onTestFinished(() => {
-      child.kill();
-    });
-
-    const lockPath = claimPath(root);
-
-    await writeLockOwnerRecord(lockPath, {
-      pid: child.pid ?? 0,
-      checkout: root,
-      terminal,
-      token: 'old',
-    });
-
-    await kill(hc.runtime, terminal);
-    await rm(hc.runtime, terminal);
+    await retire(hc, terminal);
 
     const started = await startClaimSession(onTestFinished, {
       cwd: root,
@@ -273,5 +194,4 @@ it.skipIf(!onLinux)(
     expect(await readLiveLockHolder(lockPath)).toMatchObject({ pid: process.pid });
     expect((await readLockOwnerRecord(lockPath))?.['token']).not.toBe('old');
   },
-  60_000,
 );

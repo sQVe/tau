@@ -11,6 +11,7 @@ import {
   label,
   ls,
   readCurrentTerminal,
+  readForeground,
   rm,
   run,
   wait,
@@ -80,6 +81,35 @@ it('reads no foreground argv from a terminal that is not registered yet', async 
   fake.fail('get', notFound, 3);
 
   expect(await foregroundArgv(runtimeOf(fake), 't7')).toBeUndefined();
+});
+
+it('reads the foreground of a terminal with its argv and cwd', async () => {
+  const fake = createHcFake();
+
+  fake.reply(
+    'get',
+    JSON.stringify({
+      ...terminal,
+      foreground: { pid: 1, name: 'pi', argv: ['pi', '--model', 'a/b'], cwd: '/repository' },
+    }),
+  );
+
+  expect(await readForeground(runtimeOf(fake), 't7')).toEqual({
+    pid: 1,
+    name: 'pi',
+    argv: ['pi', '--model', 'a/b'],
+    cwd: '/repository',
+  });
+});
+
+it('passes the foreground read timeout to exec', async () => {
+  const fake = createHcFake();
+
+  fake.reply('get', JSON.stringify({ ...terminal, foreground: null }));
+
+  await readForeground(runtimeOf(fake), 't7', { timeout: 5000 });
+
+  expect(fake.calls[0]?.timeout).toBe(5000);
 });
 
 it('keeps a foreground read failure that is not a missing terminal', async () => {

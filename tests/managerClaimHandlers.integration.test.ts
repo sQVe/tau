@@ -2,86 +2,20 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { fauxProvider } from '@earendil-works/pi-ai';
-import { SessionManager } from '@earendil-works/pi-coding-agent';
-import type {
-  ExtensionAPI,
-  ExtensionUIContext,
-  SessionStartEvent,
-} from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
 import type { TestContext } from 'vitest';
 
 import { releaseManagerClaim } from '../src/extensions/managerClaim/hold.js';
-import managerClaimExtension from '../src/extensions/managerClaim/managerClaim.js';
 import { readLiveLockHolder } from '../src/fileLock/fileLock.js';
 import { createTemporaryBareRoot, createTemporaryRepository } from './gitRepository.js';
 import { readLockOwnerRecord, writeLockOwnerRecord } from './lockOwnerRecord.js';
-import { createPiSession, shutdownSession } from './piSession.js';
+import { startClaimSession } from './managerClaimSessionHarness.js';
+import { shutdownSession } from './piSession.js';
 import { temporaryDirectory } from './temporaryDirectoryHarness.js';
 
 type Cleanup = TestContext['onTestFinished'];
 
-type PiSession = Awaited<ReturnType<typeof createPiSession>>['session'];
-type SessionMode = NonNullable<Parameters<PiSession['bindExtensions']>[0]>['mode'];
-
-interface ClaimSession {
-  session: PiSession;
-  binding: Promise<void>;
-  notices: { message: string; type: string | undefined }[];
-  shutdowns: string[];
-  laterCalls: string[];
-}
-
 const claimPath = (root: string): string => join(root, '.tau', 'manager', 'claim');
-
-const startClaimSession = async (
-  onTestFinished: Cleanup,
-  options: {
-    cwd: string;
-    agentDirectory: string;
-    mode?: SessionMode;
-    reason?: SessionStartEvent['reason'];
-  },
-): Promise<ClaimSession> => {
-  const notices: ClaimSession['notices'] = [];
-  const shutdowns: string[] = [];
-  const laterCalls: string[] = [];
-
-  const laterExtension = (pi: ExtensionAPI): void => {
-    pi.on('session_start', () => {
-      laterCalls.push('session_start');
-    });
-  };
-
-  const { session } = await createPiSession(onTestFinished, {
-    cwd: options.cwd,
-    agentDirectory: options.agentDirectory,
-    providers: [fauxProvider()],
-    extensionFactories: [managerClaimExtension, laterExtension],
-    sessionManager: SessionManager.inMemory(options.cwd),
-    ...(options.reason === undefined
-      ? {}
-      : { sessionStartEvent: { type: 'session_start', reason: options.reason } }),
-  });
-
-  const uiContext = {
-    notify: (message: string, type?: string) => {
-      notices.push({ message, type });
-    },
-  } as unknown as ExtensionUIContext;
-
-  const binding = session.bindExtensions({
-    uiContext,
-    mode: options.mode ?? 'tui',
-    shutdownHandler: () => {
-      shutdowns.push('shutdown');
-    },
-    onError: () => undefined,
-  });
-
-  return { session, binding, notices, shutdowns, laterCalls };
-};
 
 const agentDirectoryOf = (root: string): string => {
   const agentDirectory = join(root, 'agent');

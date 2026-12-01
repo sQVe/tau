@@ -5,6 +5,7 @@ import { HcError, isAbortError, parseCliError, parseCommandReply } from './repli
 import type {
   HcCommand,
   HcCommandReply,
+  HcForeground,
   HcRemoveResult,
   HcTerminal,
   HcTerminalList,
@@ -36,7 +37,13 @@ export interface WaitRequest {
   timeout?: number | undefined;
 }
 
-export type { HcRemoveResult, HcTerminal, HcTerminalList, HcWaitResult } from './replies.js';
+export type {
+  HcForeground,
+  HcRemoveResult,
+  HcTerminal,
+  HcTerminalList,
+  HcWaitResult,
+} from './replies.js';
 
 export { HcError } from './replies.js';
 
@@ -115,14 +122,15 @@ export const get = (
 
 // A terminal that is not registered yet has no foreground command, so a caller that retries a read
 // treats it the same as a terminal with no foreground process.
-export const foregroundArgv = async (
+export const readForeground = async (
   runtime: CommandRuntime,
   terminal: string,
-): Promise<readonly string[] | undefined> => {
+  options: { timeout?: number | undefined } = {},
+): Promise<HcForeground | undefined> => {
   let found: HcTerminal;
 
   try {
-    found = await get(runtime, terminal);
+    found = await get(runtime, terminal, options);
   } catch (error) {
     if (error instanceof HcError && error.kind === 'not_found') {
       return undefined;
@@ -131,7 +139,16 @@ export const foregroundArgv = async (
     throw error;
   }
 
-  return found.foreground?.argv;
+  return found.foreground ?? undefined;
+};
+
+export const foregroundArgv = async (
+  runtime: CommandRuntime,
+  terminal: string,
+): Promise<readonly string[] | undefined> => {
+  const foreground = await readForeground(runtime, terminal);
+
+  return foreground?.argv;
 };
 
 export const ls = (runtime: HcRuntime, request: LsRequest = {}): Promise<HcTerminalList> => {
