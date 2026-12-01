@@ -108,6 +108,60 @@ it('takes a plain hold when the adopted claim is released first', async ({ onTes
   expect(await readLiveLockHolder(lockPath)).toMatchObject({ pid: process.pid });
 });
 
+it('fails when the claim changes holders on every attempt', async ({ onTestFinished }) => {
+  vi.stubEnv('TAU_ROLE', 'lead');
+
+  const root = await createTemporaryRepository(onTestFinished);
+  const outside = temporaryDirectory(onTestFinished, 'tau-manager-claim-outside-');
+  const lockPath = claimPath(root);
+  const holds: Awaited<ReturnType<typeof holdFileLock>>[] = [];
+
+  const replaceHolder = async (): Promise<void> => {
+    const previous = holds.at(-1);
+
+    if (previous?.kind === 'held') {
+      await previous.release();
+    }
+
+    holds.push(await holdFileLock({ lockPath, checkout: root, terminal: 't42' }));
+  };
+
+  await replaceHolder();
+
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await releaseManagerClaim('quit');
+
+    for (const hold of holds) {
+      if (hold.kind === 'held') {
+        await hold.release();
+      }
+    }
+  });
+
+  const exec: Exec = async () => {
+    await replaceHolder();
+
+    return succeeded(terminalReply(outside));
+  };
+
+  const { context, notices, shutdown } = startContext(root);
+
+  claimManagerOnStart({ type: 'session_start', reason: 'startup' }, context, exec).catch(
+    () => undefined,
+  );
+
+  await vi.waitFor(() => {
+    expect(shutdown).toHaveBeenCalledOnce();
+  });
+
+  expect(notices).toHaveLength(1);
+
+  expect(notices[0]?.message).toContain(
+    `The manager claim of ${root} changed holders 3 times in a row.`,
+  );
+});
+
 it('exits when the holder terminal cannot be read', async ({ onTestFinished }) => {
   vi.stubEnv('TAU_ROLE', 'lead');
 

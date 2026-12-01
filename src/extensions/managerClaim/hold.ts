@@ -43,6 +43,16 @@ type ClaimAttempt =
   | { kind: 'refused'; plan: 'exit' | 'warn'; holder: LiveLockHolder | undefined }
   | { kind: 'failed'; plan: ClaimFailurePlan; error: unknown };
 
+interface ClaimAttemptContext {
+  root: string;
+  lockPath: string;
+  reason: StartReason;
+  exec: Exec;
+  terminal: string | undefined;
+  attempt: number;
+  adopt: string | undefined;
+}
+
 const claimAttemptLimit = 3;
 
 // Pi loads this module again on a reload, so the held claim lives on globalThis, not in the module.
@@ -126,59 +136,63 @@ const classifyHolderTerminal = async (
   return { fact: { kind: 'read', runsPi, sameCheckout }, error: undefined };
 };
 
+const attemptManagerClaim = async (context: ClaimAttemptContext): Promise<ClaimAttempt> => {
+  if (context.attempt >= claimAttemptLimit) {
+    throw new Error(
+      `The manager claim of ${context.root} changed holders ${String(claimAttemptLimit)} times in a row.`,
+    );
+  }
+
+  const acquired = await holdFileLock({
+    lockPath: context.lockPath,
+    checkout: context.root,
+    terminal: context.terminal,
+    ...(context.adopt === undefined ? {} : { adopt: context.adopt }),
+  });
+
+  if (acquired.kind === 'held') {
+    return { kind: 'held', release: acquired.release };
+  }
+
+  const retried = { ...context, attempt: context.attempt + 1, adopt: undefined };
+
+  if (context.adopt !== undefined) {
+    return attemptManagerClaim(retried);
+  }
+
+  const read = await classifyHolderTerminal(context.exec, context.root, acquired.holder);
+  const plan = decideRefusedStart({ reason: context.reason, terminal: read.fact });
+
+  if (plan === 'take-over') {
+    return attemptManagerClaim({ ...retried, adopt: acquired.holder?.token });
+  }
+
+  if (plan === 'exit' || plan === 'warn') {
+    return { kind: 'refused', plan, holder: acquired.holder };
+  }
+
+  return {
+    kind: 'failed',
+    plan,
+    error: read.error ?? new Error('The manager claim holder could not be read.'),
+  };
+};
+
 const takeManagerClaim = async (
   root: string,
   lockPath: string,
   reason: StartReason,
   exec: Exec,
-): Promise<ClaimAttempt> => {
-  const terminal = currentTerminalAddress();
-  let adopt: string | undefined;
-
-  for (let attempt = 0; attempt < claimAttemptLimit; attempt += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- Each attempt depends on the previous refusal.
-    const acquired = await holdFileLock({
-      lockPath,
-      checkout: root,
-      terminal,
-      ...(adopt === undefined ? {} : { adopt }),
-    });
-
-    if (acquired.kind === 'held') {
-      return { kind: 'held', release: acquired.release };
-    }
-
-    if (adopt !== undefined) {
-      adopt = undefined;
-
-      continue;
-    }
-
-    // oxlint-disable-next-line no-await-in-loop -- Each attempt depends on the previous refusal.
-    const read = await classifyHolderTerminal(exec, root, acquired.holder);
-    const plan = decideRefusedStart({ reason, terminal: read.fact });
-
-    if (plan === 'take-over') {
-      adopt = acquired.holder?.token;
-
-      continue;
-    }
-
-    if (plan === 'exit' || plan === 'warn') {
-      return { kind: 'refused', plan, holder: acquired.holder };
-    }
-
-    return {
-      kind: 'failed',
-      plan,
-      error: read.error ?? new Error('The manager claim holder could not be read.'),
-    };
-  }
-
-  throw new Error(
-    `The manager claim of ${root} changed holders ${String(claimAttemptLimit)} times in a row.`,
-  );
-};
+): Promise<ClaimAttempt> =>
+  attemptManagerClaim({
+    root,
+    lockPath,
+    reason,
+    exec,
+    terminal: currentTerminalAddress(),
+    attempt: 0,
+    adopt: undefined,
+  });
 
 const endSentence = (text: string): string => (/[.!?]$/u.test(text) ? text : `${text}.`);
 
