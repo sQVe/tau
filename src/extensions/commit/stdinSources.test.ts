@@ -77,6 +77,7 @@ describe('stdinSourcesOf', () => {
     ['cat a.sh | (cat b.sh | bash)', files('b.sh')],
     ['cat a.sh | bash < c.sh', files('c.sh')],
     ['cat a.sh | cat - - | bash', files('a.sh')],
+    ['cat - - < a.sh | bash', files('a.sh')],
     ['cat a.sh | { cat; cat; } | bash', files('a.sh')],
     [
       'cat - b.sh <<EOF | bash\nline\nEOF',

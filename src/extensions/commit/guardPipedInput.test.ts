@@ -86,6 +86,24 @@ describe('guardToolCall', () => {
     expect(guardScripts(command)).toBeUndefined();
   });
 
+  it('blocks a binary script file that cat pipes into a shell', () => {
+    const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
+
+    writeScript(directory, 'binary.sh', '#!/bin/sh\ngit status\n\u0000\n');
+
+    expectOutcome(makeBashEvent('cat binary.sh | bash'), directory);
+  });
+
+  it('blocks a piped stream larger than the inspection limit', () => {
+    const directory = temporaryDirectory(onTestFinished, 'tau-commit-guard-');
+    const half = 'x'.repeat(600 * 1024);
+
+    writeScript(directory, 'first.sh', half);
+    writeScript(directory, 'second.sh', half);
+
+    expectOutcome(makeBashEvent('cat first.sh second.sh | bash'), directory);
+  });
+
   it('returns a verdict for a long chain of repeated stdin operands', () => {
     const stages = Array.from({ length: 19 }, () => 'cat - -');
     const command = ['cat safe.sh', ...stages, 'bash'].join(' | ');
