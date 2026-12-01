@@ -1,0 +1,74 @@
+# ADR 0155: Claim each checkout for one manager session
+
+**Date**: 2026-12-01\
+**Status**: Accepted\
+**Related**: [ADR 0090 (Own each workstream with one worktree)](./0090-own-each-workstream-with-one-worktree.md),
+[ADR 0125 (Run workers as hc children with assignment files)](./0125-run-workers-as-hc-children-with-assignment-files.md)
+
+## Context
+
+ADR 0090 gives each workstream one worktree, and the owner wants one Herdr space per worktree with
+one session in charge of it. Then a glance at Herdr or Koja shows what runs and what waits.
+
+That rule lived only in prose, and it did not hold. Sessions piled up as tabs, one per verify, fix,
+or closure round of one piece of work, and spaces pointed at folders that did not match them. The
+causes were in the rules and the tools:
+
+- The workflow rules made a new session in a new tab the normal next step, and told the bare-root
+  session to restart a blocked session instead of answering it.
+- `handover start` could only create a session. When a checkout already had a space, its refusal
+  told the caller how to open another tab there.
+- No code tied a checkout to one session, so nothing stopped a second one.
+
+## Decision
+
+Each checkout has at most one manager session, and a claim held in code enforces it.
+
+The manager is the permanent Pi session of a checkout. It holds the checkout's claim for the life of
+its process, across reloads and new sessions in the same process. A new Pi that finds the claim held
+does not run as a second manager. It exits and names the holder. The claim covers the bare root too,
+so a repository has one batch manager. Workers are children of a manager and take no claim.
+
+Starting work in a checkout is idempotent. Where a manager runs, a start delivers the message to it
+and opens nothing. So every later step of a piece of work is a message to the session that already
+holds its context, and the number of sessions no longer grows with the number of steps.
+
+A claim whose holder is gone is taken over. Process IDs are reused, so a holder counts as live only
+while its terminal still runs Pi in that checkout.
+
+## Consequences
+
+### Positive
+
+- While a manager runs, a start for its checkout cannot open a tab, so the sprawl stops at its
+  source.
+- One session per checkout keeps the whole context of its work, and the owner talks to that one
+  session.
+- The rule holds without any agent remembering it.
+
+### Negative
+
+- A person who starts Pi by hand in a checkout with a running manager gets the manager's terminal
+  instead of a session.
+- A long-lived manager fills its context, so compaction runs more often.
+- A session that ran before the claim existed holds none until it restarts, so until then a start
+  can open a manager beside it.
+
+## Alternatives considered
+
+### Fix only the rules and the start tool
+
+Delete the new-tab rules and let `handover start` look for a running session. Rejected because a
+prose rule did not hold before, and a lookup without a claim lets two concurrent starts both find no
+session.
+
+### Find the running session from `hc ls` instead of a claim
+
+Match terminals by working folder and role at start time. Rejected because a terminal's folder and
+labels are optional facts, and two starts at the same time both see no session.
+
+### Rebuild orchestration from the ground up
+
+Replace the roles, the inbox, and the worker model in one step. Rejected because the sprawl comes
+from rules and from a start that can only create, and the inbox and the worker model stay usable
+under the new rule.

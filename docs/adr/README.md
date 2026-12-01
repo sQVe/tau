@@ -108,6 +108,7 @@ line. Delete those files and add them to the Retired table. Numbers are never re
 ### Manager sessions
 
 - [0073: Leave manager compaction to Pi](./0073-leave-manager-compaction-to-pi.md)
+- [0155: Claim each checkout for one manager session](./0155-claim-each-checkout-for-one-manager-session.md)
 
 ### Configuration
 
