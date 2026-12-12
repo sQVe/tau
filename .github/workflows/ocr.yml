@@ -9,6 +9,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: sQVe/stomme/.github/workflows/ocr-review.yml@23fe9b5d568fb9c4441fbd0fc095e2e423c2ad61 # v0.2.13
+    uses: sQVe/stomme/.github/workflows/ocr-review.yml@691de4d67892de9aa90ee1f8a49248a6996db687 # v0.7.0
     secrets:
       model-token: ${{ secrets.MORPH_API_KEY }}
