@@ -149,7 +149,7 @@ const compoundClosers: Readonly<Record<string, string>> = {
   while: 'done',
 };
 
-const closingKeywords: ReadonlySet<string> = new Set(['}', 'done', 'esac', 'fi']);
+export const closingKeywords: ReadonlySet<string> = new Set(['}', 'done', 'esac', 'fi']);
 
 // Whether the word at `index` opens or closes a compound. It must sit after only keywords,
 // assignments, other compound words, and a reserved `time`, so a compound nested in the same
