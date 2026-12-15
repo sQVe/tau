@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
 import { piExec } from '../../command.js';
+import { errorMessage } from '../../errors.js';
 import { connect } from '../../hc/connect.js';
 import type { HcRuntime } from '../../hc/hc.js';
 import { setAcceptCheck } from '../../inbox/inbox.js';
@@ -11,8 +12,16 @@ import type { AnswerTracker } from './answer.js';
 import { createAskAdmissions } from './ask/askAcceptance.js';
 import type { AskAdmissions } from './ask/askAcceptance.js';
 import { registerAskMode } from './ask/askMode.js';
+import {
+  handoverNeedsAskLeads,
+  handoverSendFinal,
+  handoverSendTarget,
+  handoverTargetRefusal,
+} from './handoverTargetDecision.js';
+import type { AskLeadRead } from './handoverTargetDecision.js';
 import { blockFinalHandover } from './open/openLiveAsks.js';
 import { finalHandoverResult } from './queuedHandover.js';
+import { readLiveAskLeadTerminals } from './record.js';
 import {
   createHeldLockToken,
   endArchitectSession,
@@ -22,6 +31,16 @@ import {
 import type { ArchitectSession } from './session.js';
 import { endsArchitect } from './shutdownDecision.js';
 import { createArchitectAnswerTool, createArchitectTool } from './tool.js';
+
+const readAskLeads = async (session: ArchitectSession): Promise<AskLeadRead> => {
+  try {
+    const terminals = await readLiveAskLeadTerminals(session.root, session.owner.sessionId);
+
+    return { kind: 'leads', terminals };
+  } catch (error) {
+    return { kind: 'failed', reason: errorMessage(error) };
+  }
+};
 
 const registerVisibleArchitect = (
   pi: ExtensionAPI,
@@ -37,9 +56,27 @@ const registerVisibleArchitect = (
   pi.on('tool_call', async (event) => {
     const session = current();
 
-    return session === undefined
-      ? undefined
-      : blockFinalHandover(event, { root: session.root, sessionId: session.owner.sessionId });
+    if (session === undefined) {
+      return undefined;
+    }
+
+    const facts = {
+      target: handoverSendTarget(event),
+      final: handoverSendFinal(event),
+      leadTerminal: session.leadTerminal,
+    };
+
+    const askLeads: AskLeadRead = handoverNeedsAskLeads(facts)
+      ? await readAskLeads(session)
+      : { kind: 'skipped' };
+
+    const refusal = handoverTargetRefusal({ ...facts, askLeads });
+
+    if (refusal !== undefined) {
+      return { block: true, reason: refusal };
+    }
+
+    return blockFinalHandover(event, { root: session.root, sessionId: session.owner.sessionId });
   });
 
   pi.on('tool_result', (event, context) => {

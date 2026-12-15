@@ -5,14 +5,21 @@ import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
 import type { Mock, onTestFinished } from 'vitest';
 
+import { sessionContext } from '../../../tests/architectSessionContext.js';
 import { fakeExtensionApi } from '../../../tests/extensionApi.js';
 import { createTemporaryRepository } from '../../../tests/gitRepository.js';
 import { createHcFake } from '../../../tests/hcFake.js';
-import { forgetAcceptCheck, savedTexts } from '../../../tests/inboxReceiverHarness.js';
+import {
+  forgetAcceptCheck,
+  advertiseInbox,
+  savedTexts,
+  startHandoverReceiver,
+} from '../../../tests/inboxReceiverHarness.js';
+import { temporaryDirectory } from '../../../tests/temporaryDirectoryHarness.js';
 import { readLiveLockHolder } from '../../fileLock/fileLock.js';
+import { sendInboxMessage } from '../../inbox/inbox.js';
 import architectExtension from './architect.js';
 import { startLeadInbox } from './fixtures/leadInbox.js';
-import { sessionContext } from './fixtures/visibleSession.js';
 import { architectLockPath } from './lock.js';
 import { writeAskRecord, readAskRecord } from './record.js';
 import type { LiveAskRecord } from './record.js';
@@ -63,9 +70,12 @@ const runHandlers = async (
   }
 };
 
-const startRegisteredArchitect = async (cleanup: typeof onTestFinished) => {
+const startRegisteredArchitect = async (
+  cleanup: typeof onTestFinished,
+  leadTerminal = 't-lead',
+) => {
   vi.stubEnv('HC_TERMINAL_ID', 't-architect');
-  vi.stubEnv('TAU_LEAD_TERMINAL', 't-lead');
+  vi.stubEnv('TAU_LEAD_TERMINAL', leadTerminal);
   vi.stubEnv('TAU_ARCHITECT_CLAIM', '');
   vi.stubEnv('TAU_ARCHITECT_HANDOFF_ROOT', '');
 
@@ -300,6 +310,63 @@ it('a visible architect blocks a final handover while an ask to it is open', asy
   await expect(callHandover(fake, { ...send, final: true }, context)).resolves.toEqual([undefined]);
 });
 
+it('a visible architect allows a non-final handover to the lead of a live ask in any status', async ({
+  onTestFinished,
+}) => {
+  const { root, hc, fake, context } = await startRegisteredArchitect(onTestFinished, 't2');
+
+  const t1 = await startHandoverReceiver(
+    onTestFinished,
+    temporaryDirectory(onTestFinished, 'tau-architect-t1-'),
+    't1',
+    { sessionId: 'session-t1', outsideSlot: true },
+  );
+
+  const t3 = await startHandoverReceiver(
+    onTestFinished,
+    temporaryDirectory(onTestFinished, 'tau-architect-t3-'),
+    't3',
+    { sessionId: 'session-t3', outsideSlot: true },
+  );
+
+  advertiseInbox(hc, 't1', t1.path);
+  advertiseInbox(hc, 't3', t3.path);
+
+  await writeAskRecord(root, {
+    ...openAsk,
+    leadTerminal: 't3',
+    status: 'answered',
+    answer: 'Use --quick.',
+  });
+
+  onTestFinished(async () => {
+    await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
+  });
+
+  const input = { action: 'send' as const, terminal: 't3', file: 'note.md' };
+
+  await expect(callHandover(fake, input, context)).resolves.toEqual([undefined]);
+
+  const sent = await sendInboxMessage({
+    hc: { ...hc, cwd: root },
+    target: 't3',
+    body: { family: 'handover', payload: { text: 'Progress: done.\n' } },
+    refusal: 'Nothing was queued.',
+  });
+
+  expect(sent).toMatchObject({ status: 'queued', terminal: 't3' });
+  expect(await savedTexts(t3)).toEqual(['Progress: done.\n']);
+
+  const [finalBlocked] = await callHandover(fake, { ...input, final: true }, context);
+
+  expect(finalBlocked).toMatchObject({ block: true });
+
+  const [unknownBlocked] = await callHandover(fake, { ...input, terminal: 't1' }, context);
+
+  expect(unknownBlocked).toMatchObject({ block: true });
+  expect(await savedTexts(t3)).toEqual(['Progress: done.\n']);
+});
+
 it('only a visible architect registers the architect answer tool', ({ onTestFinished }) => {
   const architect = registerSession(onTestFinished, 'architect');
   const lead = registerSession(onTestFinished, 'lead');
@@ -340,6 +407,18 @@ it('the registered lead tool runs a lead action', async ({ onTestFinished }) => 
   expect(result.details).toMatchObject({ action: 'ask', status: 'needsOpen' });
 });
 
+const breakAskRecordDirectory = async (
+  cleanup: typeof onTestFinished,
+  root: string,
+): Promise<void> => {
+  await mkdir(join(root, '.tau', 'lead'), { recursive: true });
+  await writeFile(join(root, '.tau', 'lead', 'ask'), 'not a directory');
+
+  cleanup(async () => {
+    await rm(join(root, '.tau', 'lead', 'ask'), { force: true });
+  });
+};
+
 it('a non-final tool call is not blocked by a broken ask folder', async ({ onTestFinished }) => {
   vi.stubEnv('HC_TERMINAL_ID', 't-architect');
 
@@ -353,14 +432,59 @@ it('a non-final tool call is not blocked by a broken ask folder', async ({ onTes
     await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
   });
 
-  await mkdir(join(root, '.tau', 'lead'), { recursive: true });
-  await writeFile(join(root, '.tau', 'lead', 'ask'), 'not a directory');
-
-  onTestFinished(async () => {
-    await rm(join(root, '.tau', 'lead', 'ask'), { force: true });
-  });
+  await breakAskRecordDirectory(onTestFinished, root);
 
   await expect(
     callHandover(fake, { action: 'send', terminal: 't-lead' }, context),
   ).resolves.toEqual([undefined]);
+});
+
+it('refuses a final handover to another terminal without reading the ask records', async ({
+  onTestFinished,
+}) => {
+  const { root, fake, context } = await startRegisteredArchitect(onTestFinished);
+
+  onTestFinished(async () => {
+    await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
+  });
+
+  await breakAskRecordDirectory(onTestFinished, root);
+
+  const [blocked] = await callHandover(
+    fake,
+    { action: 'send', terminal: 't-other', file: 'note.md', final: true },
+    context,
+  );
+
+  expect(blocked).toMatchObject({ block: true });
+
+  const reason = (blocked as { reason: string }).reason;
+
+  expect(reason).toContain('t-other');
+  expect(reason).toContain('t-lead');
+});
+
+it('refuses a non-final handover to an unknown terminal when the ask records cannot be read', async ({
+  onTestFinished,
+}) => {
+  const { root, fake, context } = await startRegisteredArchitect(onTestFinished);
+
+  onTestFinished(async () => {
+    await runHandlers(fake, 'session_shutdown', context, { reason: 'quit' });
+  });
+
+  await breakAskRecordDirectory(onTestFinished, root);
+
+  const [blocked] = await callHandover(
+    fake,
+    { action: 'send', terminal: 't-other', file: 'note.md' },
+    context,
+  );
+
+  expect(blocked).toMatchObject({ block: true });
+
+  const reason = (blocked as { reason: string }).reason;
+
+  expect(reason).toContain('t-lead');
+  expect(reason).toContain('ENOTDIR');
 });

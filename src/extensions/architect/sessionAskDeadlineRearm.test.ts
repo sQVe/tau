@@ -1,11 +1,12 @@
 import { expect, it, vi } from 'vitest';
 
+import { sessionContext } from '../../../tests/architectSessionContext.js';
 import { createTemporaryRepository } from '../../../tests/gitRepository.js';
 import { createHcFake } from '../../../tests/hcFake.js';
 import { withFileLock } from '../../fileLock/fileLock.js';
 import type * as FileLockModule from '../../fileLock/fileLock.js';
 import { hiddenAsk, hiddenIds } from './fixtures/hiddenAsk.js';
-import { endOptions, hcRuntime, sessionContext, stubArchitect } from './fixtures/visibleSession.js';
+import { endOptions, hcRuntime, stubArchitect } from './fixtures/visibleSession.js';
 import { askRecordPath, readAskRecord, writeAskRecord } from './record.js';
 import type { ArchitectSession } from './session.js';
 import { createHeldLockToken, endArchitectSession, startArchitectSession } from './session.js';

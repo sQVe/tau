@@ -2,11 +2,12 @@ import type { setTimeout as promiseDelay } from 'node:timers/promises';
 
 import { expect, it, vi } from 'vitest';
 
+import { sessionContext } from '../../../tests/architectSessionContext.js';
 import { createTemporaryRepository, git } from '../../../tests/gitRepository.js';
 import { createHcFake } from '../../../tests/hcFake.js';
 import { hiddenAsk, hiddenIds } from './fixtures/hiddenAsk.js';
 import { holdAskLock } from './fixtures/toolHarness.js';
-import { endOptions, hcRuntime, sessionContext, stubArchitect } from './fixtures/visibleSession.js';
+import { endOptions, hcRuntime, stubArchitect } from './fixtures/visibleSession.js';
 import { askRecordPath, readAskRecord, writeAskRecord } from './record.js';
 import { createHeldLockToken, endArchitectSession, startArchitectSession } from './session.js';
 

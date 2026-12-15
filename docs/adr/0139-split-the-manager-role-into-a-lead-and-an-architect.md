@@ -49,7 +49,10 @@ without a gate call.
 
 Every session the lead opens with `open` ends with one final handover whose text starts with
 `Final:`. It states the outcome and the lead's next step, and the lead leaves that request alone
-until it arrives.
+until it arrives. A resumed architect may keep earlier lead terminals in its transcript, so the
+visible architect refuses a `handover send` to any terminal other than its current lead, except a
+non-final send to the lead of a live ask this session took. A final handover goes only to the
+current lead. The refusal names both terminals, and a refused send queues nothing.
 
 While a session the lead opened runs, the lead starts no editing worker in this checkout, because
 the architect can switch the branch during `start-slice` step 9.
@@ -78,9 +81,9 @@ when no earlier send of the same message ended `unknown`. A refusal writes nothi
 nothing about the first copy, which may still be saved. The architect answers with `architect`
 `answer`, which sends only to the lead session that asked. After an `unknown` answer, a retry sends
 the kept text again and refuses a file that changed, because the lead may already hold the first
-text. A correction goes to the lead as a separate handover. A local error in the answer leaves the
-ask open for a fixed retry. An answer the lead inbox confirmed is never reported to the lead as
-missing.
+text. A correction goes to the lead as a separate handover, which the architect may send to the
+asking lead even when another lead opened it. A local error in the answer leaves the ask open for a
+fixed retry. An answer the lead inbox confirmed is never reported to the lead as missing.
 
 The architect cannot send its final handover while an ask to its session is open. Closing stops new
 questions and answers, waits a bounded time for work in flight, settles each open ask, and only then
@@ -98,7 +101,10 @@ notified.
 
 Without a live holder, `ask` resumes the saved session in a hidden terminal with one question and a
 deadline. This path needs the recorded session file. The architect answers, updates the ticket if
-needed, sends the answer to the lead's inbox, and ends.
+needed, sends the answer to the lead's inbox, and ends. The lead's wait ends only when the terminal
+exits or the ask reaches its deadline; a status change or message does not end it. The ask session
+marks its record `failed` and shuts down when its run settles without an answer, so a real miss ends
+the wait quickly.
 
 The architect is a Pi session resumed by its saved session file. It can ask the user directly and
 keeps its earlier design context and approvals. The checkout records the session file. A lock file

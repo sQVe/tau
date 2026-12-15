@@ -12,7 +12,13 @@ import { askRecordPath, updateHiddenAskRecord, writeAskRecord } from '../record.
 import type { ChangeAskOptions, HiddenAskRecord, HiddenAskRecordChange } from '../record.js';
 import type { StartFence, StartFenceCompletion } from '../startFence/startFence.js';
 import type { AskRequest, AskResult } from './ask.js';
-import { askDeadlineDetail, askRecordOutcome } from './askDecision.js';
+import {
+  askDeadlineDetail,
+  askEndedDetail,
+  askEndOutcome,
+  askRecordOutcome,
+} from './askDecision.js';
+import { askWaitStep } from './askWaitDecision.js';
 
 interface HiddenAskLaunch {
   outcome: LaunchOutcome;
@@ -30,6 +36,8 @@ export interface HiddenAskRun {
 type HiddenAskLaunchResult =
   | { kind: 'started'; started: HiddenAskRecord; terminal: string }
   | { kind: 'settled'; result: AskResult };
+
+type AskRetryDelayResult = { kind: 'ready' } | { kind: 'aborted'; error: unknown };
 
 export const askDeadlineSeconds = 900;
 
@@ -88,15 +96,13 @@ const askDeadlineReason =
 export const askEndedReason =
   'The architect ended without sending an answer. Call architect open to talk to it.';
 
-export const askEndedDetail = 'The ask ended without sending an answer.';
-
-export const askEndedFailureDetail = 'The ask terminal failed before the architect answered.';
-
 export const askFailedReason =
   'The ask terminal failed before the architect answered. Call architect open instead.';
 
 const millisecondsPerSecond = 1000;
 const adoptedChildPollMilliseconds = 100;
+
+export const askRetryDelayMilliseconds = 100;
 
 const needsOpen = (reason: string): AskResult => ({ status: 'needsOpen', reason });
 
@@ -177,6 +183,10 @@ const resultFromRecord = (
   }
 
   if (outcome === 'failed') {
+    if (record.detail === askEndedDetail) {
+      return needsOpen(askEndedReason);
+    }
+
     return { status: 'failed', askId, reason: askFailedReason };
   }
 
@@ -473,10 +483,7 @@ const settleEnded = async (
   exitSignal: number | null,
   options: ChangeAskOptions,
 ): Promise<AskResult> => {
-  const stoppedBySignal = exitSignal !== null;
-  const nonZeroExit = exitCode !== null && exitCode !== 0;
-  const failed = stoppedBySignal || nonZeroExit;
-  const detail = failed ? askEndedFailureDetail : askEndedDetail;
+  const { failed, detail } = askEndOutcome({ kind: 'exited', exitCode, exitSignal });
 
   const changed = await updateHiddenAskRecord(
     request.root,
@@ -496,6 +503,118 @@ const settleEnded = async (
   }
 
   return resultFromRecord(request.root, askId, changed?.record);
+};
+
+const askRetryDelay = async (signal: AbortSignal | undefined): Promise<AskRetryDelayResult> => {
+  const options = signal === undefined ? {} : { signal };
+
+  try {
+    await sleep(askRetryDelayMilliseconds, undefined, options);
+  } catch (error) {
+    return { kind: 'aborted', error };
+  }
+
+  return { kind: 'ready' };
+};
+
+const askWaitResults = (
+  request: AskRequest,
+  askId: string,
+  started: HiddenAskRecord,
+  terminal: string,
+  fence: StartFence,
+  settle: SettleHiddenAsk,
+  options: ChangeAskOptions,
+  waited: Awaited<ReturnType<typeof wait>>,
+): AsyncIterableIterator<AskResult | undefined> => {
+  let current = waited;
+  let finished = false;
+
+  const finish = async (
+    settleResult: () => Promise<AskResult>,
+  ): Promise<IteratorResult<AskResult | undefined>> => {
+    finished = true;
+
+    return { done: false, value: await settleResult() };
+  };
+
+  const next = async (): Promise<IteratorResult<AskResult | undefined>> => {
+    if (finished) {
+      return { done: true, value: undefined };
+    }
+
+    const step = askWaitStep(current, Date.now(), started.deadline);
+
+    if (step.kind === 'exited') {
+      const exitCode = current.exit_code ?? null;
+      const exitSignal = current.signal ?? null;
+
+      return finish(() => settleEnded(request, askId, exitCode, exitSignal, options));
+    }
+
+    if (step.kind === 'timeout') {
+      return finish(() => settleTimeout(request, started, terminal, settle, options));
+    }
+
+    const retry = await askRetryDelay(request.hc.signal);
+
+    if (retry.kind === 'aborted') {
+      return finish(() =>
+        settleWaitFailure(request, started, fence, terminal, settle, retry.error, options),
+      );
+    }
+
+    const deadlineStep = askWaitStep(undefined, Date.now(), started.deadline);
+
+    if (deadlineStep.kind !== 'waitAgain') {
+      return finish(() => settleTimeout(request, started, terminal, settle, options));
+    }
+
+    try {
+      current = await wait(request.hc, terminal, { timeout: deadlineStep.secondsLeft });
+
+      return { done: false, value: undefined };
+    } catch (error) {
+      return finish(() =>
+        settleWaitFailure(request, started, fence, terminal, settle, error, options),
+      );
+    }
+  };
+
+  const iterator: AsyncIterableIterator<AskResult | undefined> = {
+    next,
+    [Symbol.asyncIterator]: () => iterator,
+  };
+
+  return iterator;
+};
+
+const waitForAskEnd = async (
+  request: AskRequest,
+  askId: string,
+  started: HiddenAskRecord,
+  terminal: string,
+  fence: StartFence,
+  settle: SettleHiddenAsk,
+  options: ChangeAskOptions,
+  waited: Awaited<ReturnType<typeof wait>>,
+): Promise<AskResult> => {
+  for await (const result of askWaitResults(
+    request,
+    askId,
+    started,
+    terminal,
+    fence,
+    settle,
+    options,
+    waited,
+  )) {
+    if (result !== undefined) {
+      return result;
+    }
+  }
+
+  throw new Error('The ask wait produced no result.');
 };
 
 const runHiddenAsk = async (
@@ -544,20 +663,21 @@ const runHiddenAsk = async (
   }
 
   const { started, terminal } = launched;
+  const firstStep = askWaitStep(undefined, Date.now(), started.deadline);
+
+  if (firstStep.kind !== 'waitAgain') {
+    return settleTimeout(request, started, terminal, settle, options);
+  }
 
   let waited: Awaited<ReturnType<typeof wait>>;
 
   try {
-    waited = await wait(request.hc, terminal, { timeout: askDeadlineSeconds });
+    waited = await wait(request.hc, terminal, { timeout: firstStep.secondsLeft });
   } catch (error) {
     return settleWaitFailure(request, started, fence, terminal, settle, error, options);
   }
 
-  if (!waited.ended) {
-    return settleTimeout(request, started, terminal, settle, options);
-  }
-
-  return settleEnded(request, askId, waited.exit_code ?? null, waited.signal ?? null, options);
+  return waitForAskEnd(request, askId, started, terminal, fence, settle, options, waited);
 };
 
 export const startHiddenAskRun = (
