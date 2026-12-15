@@ -195,8 +195,8 @@ importers:
         specifier: 0.9.12
         version: 0.9.12
       cc-safety-net:
-        specifier: 2.9.0
-        version: 2.9.0
+        specifier: 2.9.6
+        version: 2.9.6
       entities:
         specifier: 9.0.0
         version: 9.0.0
@@ -1552,6 +1552,7 @@ packages:
   '@sqve/stomme-ts-style@0.4.0':
     resolution: {integrity: sha512-97rjEFbORdOsdQ8JjF9Mo5UuJszu7BeLpt5DhWw4OhOJ4xQequs9+tZWPVq7hvVHhNBNWfVE1fD5XQUsd8Ln7g==}
     engines: {bun: '>=1.4.2', node: '>=24.21.0'}
+    deprecated: Renamed to @sqve/stomme-style.
     hasBin: true
     peerDependencies:
       vite-plus: 0.3.0
@@ -2479,8 +2480,8 @@ packages:
   caniuse-lite@1.0.30001826:
     resolution: {integrity: sha512-wTB+9tIbLro/BCXwLuNV1meHE4L9dS6dArMDwgYfNBPMYScqClHyGunhkCSDtHhe/69Xl0sHlKgBVZ+fNsYtWA==}
 
-  cc-safety-net@2.9.0:
-    resolution: {integrity: sha512-c5s2p8L7I1oOCWPobgEJ685yFA0MqSwtto2AALwRCGK7bFX8Wfz1cVn5P2JXF6EbZrRo0ktAVFadIfKB9JdUdw==}
+  cc-safety-net@2.9.6:
+    resolution: {integrity: sha512-Rn2syG14TlO5lx1ouMGozIG7gdBseZtz82sc0/dmETkNSaljJxs83UPtQyg6rUYSXHym96ElYjU9bCsuWS3CBQ==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -6100,7 +6101,7 @@ snapshots:
 
   caniuse-lite@1.0.30001826: {}
 
-  cc-safety-net@2.9.0: {}
+  cc-safety-net@2.9.6: {}
 
   chai@6.3.0: {}
 
